@@ -12,6 +12,7 @@ import {
   cross,
   float,
   Fn,
+  interleavedGradientNoise,
   length,
   mix,
   mx_noise_vec3,
@@ -20,6 +21,7 @@ import {
   normalViewGeometry,
   positionLocal,
   pow,
+  screenCoordinate,
   sin,
   smoothstep,
   step,
@@ -51,6 +53,8 @@ type ColorUniform = THREE.UniformNode<'color', THREE.Color>
 
 export interface TreeUniforms {
   grow: FloatUniform
+  /** 1 = fully shown, 0 = gone. In between, a dithered dissolve (no transparency sorting). */
+  fade: FloatUniform
   windStrength: FloatUniform
   windSpeed: FloatUniform
   twinkleSpeed: FloatUniform
@@ -84,6 +88,7 @@ export class TreeView {
   constructor(style: TreeStyle) {
     const u: TreeUniforms = {
       grow: uniform(0),
+      fade: uniform(1),
       windStrength: uniform(1),
       windSpeed: uniform(1),
       twinkleSpeed: uniform(1),
@@ -217,7 +222,10 @@ export class TreeView {
       )
       .mul(step(1e-4, starT))
 
-    const mesh = (material: THREE.Material, geometry: THREE.BufferGeometry) => {
+    // Fading: each pixel survives while its noise value is below `fade`.
+    const dissolve = interleavedGradientNoise(screenCoordinate).lessThan(u.fade)
+    const mesh = (material: THREE.NodeMaterial, geometry: THREE.BufferGeometry) => {
+      material.maskNode = dissolve
       const m = new THREE.Mesh(geometry, material)
       m.frustumCulled = false
       this.root.add(m)

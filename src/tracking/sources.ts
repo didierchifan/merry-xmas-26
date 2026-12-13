@@ -81,13 +81,21 @@ export class SyntheticSource implements FrameSource {
   readonly height: number
   readonly fovDeg = DEFAULT_FOV_DEG
   private readonly texture: CardTexture
+  private readonly dropouts: boolean
   private timer = 0
   private readonly t0 = performance.now()
 
-  constructor(design: MarkerDesign, width = 405, height = 720) {
+  /** `dropouts`: hide the card for 1.5 s every 12 s, to test losing and finding the marker. */
+  constructor(design: MarkerDesign, width = 405, height = 720, dropouts = false) {
     this.width = width
     this.height = height
     this.texture = markerCardTexture(design)
+    this.dropouts = dropouts
+  }
+
+  /** True while the card is hidden (dropouts only). */
+  hiddenAt(s: number): boolean {
+    return this.dropouts && s % 12 >= 6 && s % 12 < 7.5
   }
 
   /** Camera pose at time s: drifts between 22 and 48 cm, 15–55° tilt, a slow sway. */
@@ -106,7 +114,8 @@ export class SyntheticSource implements FrameSource {
 
   async grab(): Promise<GrabbedFrame> {
     const time = performance.now()
-    const truth = this.poseAt((time - this.t0) / 1000)
+    const s = (time - this.t0) / 1000
+    const truth = this.poseAt(s)
     const { width: w, height: h } = this
     const gray = renderSynthetic({
       width: w,
@@ -114,7 +123,7 @@ export class SyntheticSource implements FrameSource {
       K: intrinsicsFor(w, h, this.fovDeg),
       R: truth.R,
       t: truth.t,
-      texture: this.texture,
+      texture: this.hiddenAt(s) ? () => null : this.texture,
       supersample: 2,
       blur: 0.6,
       noise: 3,

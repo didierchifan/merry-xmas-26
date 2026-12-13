@@ -1,20 +1,31 @@
 /**
- * Tracking debug view: camera (or synthetic camera) → detector worker → pose → overlay.
- * URL options: ?source=synthetic  ?autostart=1
+ * Tracking debug view: camera (or synthetic camera) → detector worker → pose → tree on the card.
+ *
+ * Drawing runs once per display frame. The camera image and the pose always come from the same
+ * tracker frame, so the tree can't drift against the picture; between tracker frames only the
+ * animation moves.
+ *
+ * URL options: ?source=synthetic  ?autostart=1  ?dropouts=1 (synthetic: hide the card for 1.5 s
+ * every 12 s)  ?seed=<card id>  ?debug=1 (overlay + corners on)  ?webgl=1 (force WebGL 2)
  */
 import rawDesign from '../../marker/marker.json'
+import { ARScene } from '../ar/arScene.ts'
+import { GrowthController, type GrowthState } from '../ar/growth.ts'
 import { parseMarkerDesign } from '../marker/design.ts'
 import { CameraError, openCamera, stopStream } from '../tracking/camera.ts'
 import { cameraModel, FOV_RANGE_DEG, loadFov, saveFov, type CameraModel } from '../tracking/fov.ts'
 import { rotationAngle, type Vec3 } from '../tracking/math.ts'
-import { DEFAULT_FILTERS, type FilterSettings } from '../tracking/poseTracker.ts'
+import { DEFAULT_FILTERS, type FilterSettings, type TrackedPose } from '../tracking/poseTracker.ts'
 import { SyntheticSource, VideoSource, type FrameSource } from '../tracking/sources.ts'
 import { Tracker, type TrackerFrame } from '../tracking/tracker.ts'
-import { createOverlay, type Overlay } from './overlay.ts'
+import { generateTree } from '../tree/generate.ts'
+import { SAVED_PREVIEW_SEED, TREE_STYLE } from '../tree/style.ts'
 
 const design = parseMarkerDesign(rawDesign)
 const MARKER_M = design.sizeMm / 1000
 const params = new URLSearchParams(location.search)
+const debugOn = params.has('debug')
+const seed = params.get('seed') ?? SAVED_PREVIEW_SEED
 
 const root = document.querySelector<HTMLElement>('#debug')!
 root.innerHTML = `
@@ -25,7 +36,8 @@ root.innerHTML = `
   </div>
   <div class="start" id="start">
     <h1>Tracking debug</h1>
-    <p>Lay the printed card back-up on a table and point the camera at it from 20–50 cm.</p>
+    <p>Lay the printed card back-up on a table and point the camera at it from 20–50 cm. A tree grows
+      out of it once the marker has been seen for a moment.</p>
     <div class="row">
       <button type="button" id="use-camera">Use camera</button>
       <button type="button" id="use-synthetic" class="secondary">Synthetic camera</button>
@@ -36,11 +48,19 @@ root.innerHTML = `
   <details class="hud" id="hud" hidden>
     <summary><span id="status">Starting…</span></summary>
     <div class="stats" id="stats"></div>
+    <fieldset>
+      <legend>Tree “${seed.replace(/[<>&"]/g, '')}”</legend>
+      <div class="row"><button type="button" id="regrow" class="secondary">Grow again</button></div>
+      <label class="toggle"><input type="checkbox" id="show-tree" checked /> Tree</label>
+      <label class="toggle"><input type="checkbox" id="bloom" checked /> Bloom</label>
+      <label class="toggle"><input type="checkbox" id="show-debug" ${debugOn ? 'checked' : ''} /> Debug overlay (axes, marker square, card outline)</label>
+      <label class="toggle"><input type="checkbox" id="show-corners" ${debugOn ? 'checked' : ''} /> Detected corners</label>
+    </fieldset>
     <label class="control">
       <span>FOV (long side) <output id="fov-out"></output></span>
       <input type="range" id="fov" min="${FOV_RANGE_DEG.min}" max="${FOV_RANGE_DEG.max}" step="0.5" />
     </label>
-    <p class="hint">Calibrate: hold the phone 30 cm from the card (measure it) and move the slider until the distance reads 30 cm. The yellow outline should then hug the card's edges at any angle.</p>
+    <p class="hint">Calibrate: hold the phone 30 cm from the card (measure it) and move the slider until the distance reads 30 cm. With the debug overlay on, the yellow outline should then hug the card's edges at any angle.</p>
     <label class="control">
       <span>Detection size</span>
       <select id="det-size">
@@ -72,11 +92,13 @@ const video = $<HTMLVideoElement>('video')
 const bg = $<HTMLCanvasElement>('bg')
 const ctx = bg.getContext('2d')!
 const errorEl = $<HTMLParagraphElement>('error')
+const checked = (id: string) => $<HTMLInputElement>(id).checked
 
 let tracker: Tracker | null = null
-let overlay: Overlay | null = null
+let ar: ARScene | null = null
 let stream: MediaStream | null = null
 let sourceKind = ''
+const growth = new GrowthController(TREE_STYLE.growSeconds)
 
 // ---- controls -------------------------------------------------------------------------------
 const fovInput = $<HTMLInputElement>('fov')
@@ -89,9 +111,8 @@ const sliders: [string, (v: number) => void, () => number][] = [
   ['tbeta', (v) => (filters.translation.beta = v), () => filters.translation.beta],
 ]
 const applyFilters = () => {
-  const off = $<HTMLInputElement>('filter-off').checked
   const raw = { minCutoff: 1000, beta: 0, dCutoff: 1 }
-  tracker?.setFilters(off ? { rotation: raw, translation: raw } : structuredClone(filters))
+  tracker?.setFilters(checked('filter-off') ? { rotation: raw, translation: raw } : structuredClone(filters))
 }
 for (const [id, set, get] of sliders) {
   const input = $<HTMLInputElement>(id)
@@ -117,6 +138,11 @@ detSize.value = '720'
 detSize.addEventListener('change', () => {
   if (tracker) tracker.settings.detectLongSide = Number(detSize.value)
 })
+$('regrow').addEventListener('click', () => growth.regrow())
+$<HTMLInputElement>('bloom').addEventListener('change', () => ar?.setBloom(checked('bloom')))
+$<HTMLInputElement>('show-debug').addEventListener('change', () => {
+  if (ar) ar.debugEnabled = checked('show-debug')
+})
 
 // ---- layout ---------------------------------------------------------------------------------
 let viewW = 0
@@ -128,7 +154,7 @@ function layout() {
   dpr = Math.min(2, window.devicePixelRatio || 1)
   bg.width = Math.round(viewW * dpr)
   bg.height = Math.round(viewH * dpr)
-  overlay?.resize(viewW, viewH, dpr)
+  ar?.resize(viewW, viewH, dpr)
 }
 new ResizeObserver(layout).observe(stage)
 
@@ -141,6 +167,9 @@ const stats = {
   workerReadsFrames: false,
   trackHz: 0,
   workerMs: 0,
+  renderFps: 0,
+  /** Time spent building shaders before tracking started. */
+  prepareMs: 0,
   detected: false,
   bitErrors: 0,
   distanceCm: 0,
@@ -151,10 +180,16 @@ const stats = {
   truthErrDeg: NaN,
   frames: 0,
   detections: 0,
+  phase: 'searching' as GrowthState['phase'],
+  grow: 0,
+  visibility: 0,
+  /** Where the trunk base (marker centre) is on screen, in CSS px, from the pose drawn. */
+  originPx: [NaN, NaN] as [number, number],
 }
 ;(window as unknown as { __trackerStats: typeof stats }).__trackerStats = stats
 const recent: { time: number; n: Vec3; t: Vec3 }[] = []
 let frameTimes: number[] = []
+let renderTimes: number[] = []
 
 function updateStats(f: TrackerFrame) {
   stats.frames++
@@ -211,16 +246,23 @@ function updateStats(f: TrackerFrame) {
 }
 
 const fmt = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '–')
+const PHASE_LABEL: Record<GrowthState['phase'], string> = {
+  searching: 'Looking for the marker…',
+  growing: 'Growing',
+  grown: 'Grown',
+  lost: 'Marker lost',
+}
 function renderStats() {
-  $<HTMLSpanElement>('status').textContent = stats.detected
-    ? `Marker ${fmt(stats.distanceCm)} cm · tilt ${fmt(stats.tiltDeg, 0)}°`
-    : 'Looking for the marker…'
+  const marker = stats.detected ? ` · ${fmt(stats.distanceCm)} cm · tilt ${fmt(stats.tiltDeg, 0)}°` : ''
+  const progress = stats.phase === 'growing' ? ` ${Math.round(stats.grow * 100)}%` : ''
+  $<HTMLSpanElement>('status').textContent = `${PHASE_LABEL[stats.phase]}${progress}${marker}`
   const lines = [
     `${stats.source} ${stats.frameSize} → detect ${stats.detSize} · ${stats.workerReadsFrames ? 'worker reads frames' : 'main thread reads frames'} · ${stats.backend}`,
-    `Tracking ${stats.trackHz} Hz · worker ${fmt(stats.workerMs)} ms`,
+    `Tracking ${stats.trackHz} Hz · worker ${fmt(stats.workerMs)} ms · drawing ${stats.renderFps} fps · shaders ${stats.prepareMs} ms`,
     stats.detected
       ? `Found · ${stats.bitErrors} bit errors · jitter (last 1 s) ${fmt(stats.jitterDeg, 2)}° / ${fmt(stats.jitterMm, 2)} mm`
       : 'Not found',
+    `Tree: ${stats.phase} · grow ${Math.round(stats.grow * 100)}% · shown ${Math.round(stats.visibility * 100)}%`,
   ]
   if (sourceKind === 'synthetic')
     lines.push(`Error vs ground truth: ${fmt(stats.truthErrMm, 2)} mm · ${fmt(stats.truthErrDeg, 2)}°`)
@@ -251,10 +293,10 @@ function drawFrame(f: TrackerFrame, model: CameraModel) {
     ctx.lineWidth = width * dpr
     ctx.stroke()
   }
-  if ($<HTMLInputElement>('show-candidates').checked)
+  if (checked('show-candidates'))
     for (const q of f.detection?.candidates ?? []) quad(q, 'rgba(255,255,255,0.45)', 1)
   const m = f.detection?.marker
-  if (m) {
+  if (m && checked('show-corners')) {
     // Detected corners: a dot per corner, TL ringed so the orientation is visible.
     for (let i = 0; i < 4; i++) {
       const [x, y] = toView(m.corners[2 * i], m.corners[2 * i + 1])
@@ -273,14 +315,48 @@ function drawFrame(f: TrackerFrame, model: CameraModel) {
   }
 }
 
+/** The newest tracker frame not drawn yet (older ones are dropped). */
+let pending: TrackerFrame | null = null
+let model: CameraModel | null = null
+let shownPose: TrackedPose | null = null
+
 function onFrame(f: TrackerFrame) {
-  if (!viewW) layout()
-  const model = cameraModel(f.bitmap.width, f.bitmap.height, viewW, viewH, tracker!.settings.fovDeg)
-  drawFrame(f, model)
-  overlay?.render(model, f.pose)
   updateStats(f)
-  f.bitmap.close()
+  growth.onDetection(!!f.pose, performance.now())
+  pending?.bitmap.close()
+  pending = f
 }
+
+function draw(now: number) {
+  requestAnimationFrame(draw)
+  renderTimes.push(now)
+  renderTimes = renderTimes.filter((t) => now - t < 1000)
+  stats.renderFps = renderTimes.length
+  if (!tracker) return
+  if (pending) {
+    if (!viewW) layout()
+    model = cameraModel(pending.bitmap.width, pending.bitmap.height, viewW, viewH, tracker.settings.fovDeg)
+    drawFrame(pending, model)
+    shownPose = pending.pose
+    if (shownPose) {
+      // Marker centre on screen: for checking that the trunk stays put.
+      const { crop, focalPx } = model
+      const [x, y, z] = shownPose.t
+      const u = (x / z) * focalPx + pending.bitmap.width / 2
+      const v = (y / z) * focalPx + pending.bitmap.height / 2
+      stats.originPx = [((u - crop.x) * viewW) / crop.w, ((v - crop.y) * viewH) / crop.h]
+    }
+    pending.bitmap.close()
+    pending = null
+  }
+  if (!model) return
+  const state = growth.update(now)
+  stats.phase = state.phase
+  stats.grow = state.grow
+  stats.visibility = state.visibility
+  ar?.render(model, shownPose, state, checked('show-tree'))
+}
+requestAnimationFrame(draw)
 
 // ---- start ----------------------------------------------------------------------------------
 async function start(kind: 'camera' | 'synthetic') {
@@ -291,7 +367,7 @@ async function start(kind: 'camera' | 'synthetic') {
       stream = await openCamera(video)
       source = new VideoSource(video)
     } else {
-      source = new SyntheticSource(design)
+      source = new SyntheticSource(design, 405, 720, params.has('dropouts'))
     }
   } catch (err) {
     errorEl.textContent =
@@ -306,9 +382,21 @@ async function start(kind: 'camera' | 'synthetic') {
   $('hud').hidden = false
   layout()
   try {
-    overlay = await createOverlay($<HTMLCanvasElement>('gl'), MARKER_M, design.marginMm / 1000)
-    stats.backend = overlay.backend
+    ar = await ARScene.create({
+      canvas: $<HTMLCanvasElement>('gl'),
+      markerSizeM: MARKER_M,
+      marginM: design.marginMm / 1000,
+      style: TREE_STYLE,
+      forceWebGL: params.has('webgl'),
+    })
+    ar.setTree(generateTree(seed, TREE_STYLE))
+    ar.debugEnabled = checked('show-debug')
     layout()
+    // A portrait 720p frame stands in for the camera's until the first one arrives.
+    stats.prepareMs = Math.round(
+      await ar.prepare(cameraModel(720, 1280, viewW, viewH, Number(fovInput.value))),
+    )
+    stats.backend = ar.backend
   } catch (err) {
     stats.backend = `no 3D (${(err as Error).message})`
   }

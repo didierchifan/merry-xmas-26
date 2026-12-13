@@ -48,12 +48,14 @@ The marker code (`src/marker/design.ts`) is shared by the app, the print scripts
    it prints. The certificate is self-signed, so accept the warning (Safari: _Show Details → visit
    this website_; Chrome: _Advanced → Proceed_). Phones only give camera access to HTTPS pages. A
    Vercel preview deploy works too: open `/debug.html` there.
-2. Tap **Use camera** and point the phone at the back of a printed card from 20–50 cm. Red dots mark
-   the detected corners (the ringed one is the marker's top-left), the green square is the 40 mm
-   marker drawn at the estimated pose, the yellow outline is the card, and the axes show x (red,
-   printed right), y (green, printed top) and z (blue, out of the card).
+2. Tap **Use camera** and point the phone at the back of a printed card from 20–50 cm. The tree
+   grows out of the card (see [The tree on the card](#the-tree-on-the-card)).
 3. Tap the bar at the bottom to open the panel: tracking rate, detection time, distance, tilt and
-   jitter, plus the controls below.
+   jitter, plus the controls below. Turn on **Debug overlay** and **Detected corners** (or open
+   `/debug.html?debug=1`) to check the tracking itself: red dots mark the detected corners (the
+   ringed one is the marker's top-left), the green square is the 40 mm marker drawn at the
+   estimated pose, the yellow outline is the card, and the axes show x (red, printed right),
+   y (green, printed top) and z (blue, out of the card).
 
 **Calibrating the field of view.** The camera's field of view sets the focal length used for the
 pose, the crop of the video shown on screen and the three.js camera, all from
@@ -89,6 +91,33 @@ The generator (`src/tree/generate.ts`) is a pure function of the seed and the st
 determinism and for staying under 15,000 instances. One `grow` value from 0 to 1 drives the whole
 growth in the shaders (`src/tree/treeView.ts`): trunk 0–20 %, branches 15–70 %, needles 25–80 %,
 ornaments and garland 60–90 %, star 90–100 %. Wind and twinkle run all the time.
+
+## The tree on the card
+
+On `/debug.html` the tree stands on the marker centre (`TREE_ORIGIN_MM` in
+`src/card/geometry.ts`), 12–15 cm tall, upright from the card. The scene lives in
+`src/ar/arScene.ts`; the timing rules live in `src/ar/growth.ts`, with their tests next to it.
+
+- The tree starts growing after the marker is seen in 5 frames in a row, and takes 5 s.
+- An invisible card-sized box under the card hides everything below the surface, so the trunk
+  pushes up through the card. A warm glow ring spreads on the card while it breaks through.
+- A soft contact shadow under the crown sits the tree on the card. Snow falls around it.
+- If the marker is lost, the tree stays for 0.5 s, then fades out. If the marker comes back within
+  10 s, the tree comes back fully grown; after that, it grows again from the start.
+- **Grow again** in the panel replays the growth.
+
+The camera picture and the tree are drawn in the same frame from the same tracker result, so the
+tree doesn't lag behind the card.
+
+Debug page URL options, which can be combined:
+
+| Option                          | Effect                                                                                               |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `?seed=<id>`                    | Shows that card's tree (default: the seed saved in the lab)                                          |
+| `?debug=1`                      | Starts with the debug overlay and detected corners on                                                |
+| `?source=synthetic&autostart=1` | Runs on the synthetic camera, no phone needed                                                        |
+| `?dropouts=1`                   | With the synthetic camera: hides the marker 6–7.5 s out of every 12 s, to test hold, fade and resume |
+| `?webgl=1`                      | Forces the WebGL 2 renderer                                                                          |
 
 ## Deploy
 
