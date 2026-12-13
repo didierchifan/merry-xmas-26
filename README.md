@@ -5,15 +5,16 @@ Printed cards with a QR code on the front and an AR marker on the back. Scanning
 
 Requires Node ≥ 22.18. Scripts are plain `.ts` files that Node runs with its built-in type stripping.
 
-| Command                | What it does                                                    |
-| ---------------------- | --------------------------------------------------------------- |
-| `npm run dev`          | Dev server: `/`, `/c/:id` and `/debug.html`                     |
-| `npm run dev:phone`    | Same over HTTPS on your Wi-Fi, with a QR code to a card's page  |
-| `npm run build`        | Typecheck, build both pages into `dist/`, check the size budget |
-| `npm run size`         | Size budget of the card page in `dist/` (gzipped)               |
-| `npm run check`        | Typecheck, lint, Prettier check, tests                          |
-| `npm run marker:check` | Validate `marker/marker.json` and write `marker/marker.svg`     |
-| `npm run cards`        | Write the print files to `print/` from `cards.json`             |
+| Command                | What it does                                                      |
+| ---------------------- | ----------------------------------------------------------------- |
+| `npm run dev`          | Dev server: `/`, `/c/:id` and `/debug.html`                       |
+| `npm run dev:phone`    | Same over HTTPS on your Wi-Fi, with a QR code to a card's page    |
+| `npm run build`        | Typecheck, build both pages into `dist/`, check the size budget   |
+| `npm run size`         | Size budget of the card page in `dist/` (gzipped)                 |
+| `npm run check`        | Typecheck, lint, Prettier check, tests                            |
+| `npm run marker:check` | Validate `marker/marker.json` and write `marker/marker.svg`       |
+| `npm run cards`        | Write the print files to `print/` from `cards.json`               |
+| `npm run designs`      | Write 30 gradient card fronts to `print/`, landscape and portrait |
 
 ## Printing
 
@@ -32,6 +33,35 @@ Requires Node ≥ 22.18. Scripts are plain `.ts` files that Node runs with its b
 
 **Print at 100% ("Actual size"), never "Fit to page".** The tracker assumes the black marker square is
 exactly 40 mm. Each home sheet has a 100 mm bar you can check with a ruler.
+
+### Gradient designs
+
+`npm run designs` writes 30 card fronts, one per page with no bleed, in two layouts:
+
+- `print/designs-landscape.pdf` (85.6 × 54 mm): "Merry Christmas!" on one line, the four steps
+  bottom left with the card number (01–30, in a small circle) above them, and the QR code bottom
+  right, in the same place as on the `npm run cards` fronts. The last step's baseline sits on the
+  QR plate's bottom edge.
+- `print/designs-portrait.pdf` (54 × 85.6 mm), without the steps: "Merry / Christmas!" on two lines
+  at the top, the card number centred on the bottom margin, and the QR code centred between them,
+  with equal space above and below it.
+
+Each card has a different [Aura](https://auragradients.vercel.app) gradient, and its QR code opens
+`baseUrl` from `cards.json`.
+
+- Text is placed by the visible edges of the letters, not by line boxes. The headline is sized so
+  that it fills the width between two 4 mm margins (the QR plate's inset from the cut), so its left
+  and right padding is equal. Everything else stays inside the same 4 mm margins, and the portrait
+  card number's circle sits on the bottom one.
+- The gradients, in card order, are the `DESIGNS` list in `scripts/designs.ts`; the headline and
+  steps are constants above it. The gradient definitions in `scripts/designs/gradients.ts` are
+  copied unchanged from Aura (MIT).
+- The gradients need CSS blur and blend modes, so the script drives a local Chrome. Chrome draws each
+  gradient as Aura does full screen, and the PDF gets that image at 600 dpi under vector text and a
+  vector QR code. Set `CHROME_PATH` to use another Chrome or Chromium.
+- Fonts: [Henny Penny](https://fonts.google.com/specimen/Henny+Penny) for the headline and
+  [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono) for the steps and number, both
+  SIL Open Font License, kept in `scripts/designs/fonts/` with their licences.
 
 ## The marker
 
