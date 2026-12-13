@@ -229,13 +229,17 @@ function gridCellBlack(design: MarkerDesign, r: number, c: number): boolean {
 
 const fmt = (v: number): string => String(Math.round(v * 1000) / 1000)
 
-/**
- * Path data for every black cell (border included), with the black square's top-left at (x, y),
- * in mm. One path, so renderers don't draw hairline seams between neighbouring cells.
- */
-export function markerPathData(design: MarkerDesign, x = 0, y = 0): string {
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** Black cells (border included) merged into horizontal runs, with the black square's top-left at (x, y) mm. */
+export function markerRects(design: MarkerDesign, x = 0, y = 0): Rect[] {
   const s = design.cellMm
-  const parts: string[] = []
+  const rects: Rect[] = []
   for (let r = 0; r < design.gridCells; r++) {
     let c = 0
     while (c < design.gridCells) {
@@ -245,12 +249,20 @@ export function markerPathData(design: MarkerDesign, x = 0, y = 0): string {
       }
       const start = c
       while (c < design.gridCells && gridCellBlack(design, r, c)) c++
-      parts.push(
-        `M${fmt(x + start * s)} ${fmt(y + r * s)}h${fmt((c - start) * s)}v${fmt(s)}h${fmt(-(c - start) * s)}z`,
-      )
+      rects.push({ x: x + start * s, y: y + r * s, w: (c - start) * s, h: s })
     }
   }
-  return parts.join('')
+  return rects
+}
+
+/** Rectangles as one SVG path, so renderers don't draw hairline seams between neighbouring cells. */
+export function rectsPathData(rects: Rect[]): string {
+  return rects.map((r) => `M${fmt(r.x)} ${fmt(r.y)}h${fmt(r.w)}v${fmt(r.h)}h${fmt(-r.w)}z`).join('')
+}
+
+/** Path data for every black cell, with the black square's top-left at (x, y) mm. */
+export function markerPathData(design: MarkerDesign, x = 0, y = 0): string {
+  return rectsPathData(markerRects(design, x, y))
 }
 
 /** The marker with its white margin, as an SVG group whose top-left corner (margin included) is at (x, y) mm. */

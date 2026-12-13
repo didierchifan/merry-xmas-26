@@ -24,5 +24,5 @@ dist-ssr
 *.sw?
 
 # Generated print files (npm run cards)
-print/
+/print/
 coverage

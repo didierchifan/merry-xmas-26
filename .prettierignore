@@ -1,5 +1,5 @@
 dist
 coverage
-print
+/print
 package-lock.json
 marker/marker.svg

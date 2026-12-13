@@ -11,6 +11,24 @@ Requires Node ≥ 22.18. Scripts are plain `.ts` files that Node runs with its b
 | `npm run build`        | Typecheck, then build both pages into `dist/`               |
 | `npm run check`        | Typecheck, lint, Prettier check, tests                      |
 | `npm run marker:check` | Validate `marker/marker.json` and write `marker/marker.svg` |
+| `npm run cards`        | Write the print files to `print/` from `cards.json`         |
+
+## Printing
+
+1. In `cards.json`, set `baseUrl` to where the app is deployed and add one entry per card (`id`,
+   `name` and an optional `message`). Each QR code opens `<baseUrl>/c/<id>`.
+2. Put the artwork in `art/` (see [art/README.md](art/README.md)). Placeholders are used until then.
+3. Run `npm run cards`. It writes these files to `print/`:
+   - `front-<id>.svg` (one per card) and `back.svg`: true-size faces with separate layers for the
+     artwork, the QR code or marker, and the cut guide.
+   - `cards-print.pdf`, for a print shop: card-size pages (85.6 × 54 mm plus 3 mm bleed) in the
+     order front, back, front, back… The cut line is a `CutContour` spot colour on its own layer, and
+     every page has its TrimBox set.
+   - `cards-home-a4.pdf` (or `-letter`), for a home printer: cards tiled on the page, with backs
+     mirrored for duplex printing (flip on the long edge).
+
+**Print at 100% ("Actual size"), never "Fit to page".** The tracker assumes the black marker square is
+exactly 40 mm. Each home sheet has a 100 mm bar you can check with a ruler.
 
 ## The marker
 

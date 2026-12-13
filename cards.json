@@ -1,0 +1,21 @@
+{
+  "baseUrl": "https://example.com",
+  "homePaper": "a4",
+  "cards": [
+    {
+      "id": "alex",
+      "name": "Alex",
+      "message": "Wishing you a cosy Christmas and a bright new year."
+    },
+    {
+      "id": "sam",
+      "name": "Sam",
+      "message": "May your days be merry and your evenings full of light."
+    },
+    {
+      "id": "robin",
+      "name": "Robin",
+      "message": "Thank you for this year. Merry Christmas!"
+    }
+  ]
+}
