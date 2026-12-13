@@ -51,6 +51,7 @@ import type { TreeStyle } from '../tree/style.ts'
 import { PHASES } from '../tree/timeline.ts'
 import { TreeView } from '../tree/treeView.ts'
 import type { GrowthState } from './growth.ts'
+import type { Quality } from './quality.ts'
 
 export const SNOW_COUNT = 300
 const OCCLUDER_DEPTH_MM = 30
@@ -283,6 +284,7 @@ export class ARScene {
     await new Promise(requestAnimationFrame)
     anchor.visible = false
     this.pipeline.render()
+    this.drewEmpty = true
     return performance.now() - t0
   }
 
@@ -291,10 +293,30 @@ export class ARScene {
     this.hasPose = false
     this.anchor.visible = false
     this.pipeline.render()
+    this.drewEmpty = true
   }
 
+  /** Bloom as asked for (the debug toggle); it is also off whenever quality is low. */
   setBloom(on: boolean) {
-    this.pipeline.outputNode = on ? this.outputs.bloom : this.outputs.plain
+    this.bloomWanted = on
+    this.applyOutput()
+  }
+
+  /**
+   * Low quality for phones that can't keep up: half the snow and no bloom. (The caller also drops
+   * the pixel ratio to 1, see ARSession.)
+   */
+  setQuality(quality: Quality) {
+    this.quality = quality
+    this.snow.count = quality === 'high' ? SNOW_COUNT : SNOW_COUNT / 2
+    this.applyOutput()
+  }
+
+  private applyOutput() {
+    const bloom = this.bloomWanted && this.quality === 'high'
+    const node = bloom ? this.outputs.bloom : this.outputs.plain
+    if (this.pipeline.outputNode === node) return
+    this.pipeline.outputNode = node
     this.pipeline.needsUpdate = true
   }
 
@@ -329,8 +351,14 @@ export class ARScene {
     this.debug.visible = this.debugEnabled && pose !== null
     anchor.visible = this.hasPose && (treeShown || this.debug.visible)
     if (anchor.visible) this.tree.update(camera)
+    // Nothing to draw (still looking for the card): clear once, then skip the passes entirely.
+    if (!anchor.visible && this.drewEmpty) return
+    this.drewEmpty = !anchor.visible
     this.pipeline.render()
   }
 
   debugEnabled = false
+  quality: Quality = 'high'
+  private bloomWanted = true
+  private drewEmpty = false
 }

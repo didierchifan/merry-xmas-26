@@ -18,6 +18,7 @@ import { generateTree } from '../tree/generate.ts'
 import type { TreeStyle } from '../tree/style.ts'
 import { ARScene } from './arScene.ts'
 import { GrowthController, type GrowthState } from './growth.ts'
+import { FrameTimeWatch, type Quality } from './quality.ts'
 
 export interface ARSessionOptions {
   /** The element the canvases fill; its size is the view size. */
@@ -38,6 +39,10 @@ export interface ARSessionOptions {
   onDrawFrame?: (ctx: CanvasRenderingContext2D, frame: TrackerFrame, model: CameraModel) => void
   /** Every display frame once the first camera frame is on screen. */
   onUpdate?: (state: GrowthState, now: number) => void
+  /** Drop to low quality when frames are slow (see quality.ts). Default true. */
+  adaptiveQuality?: boolean
+  /** Start at this quality (the debug page can force 'low'). Default 'high'. */
+  quality?: Quality
 }
 
 export class ARSession {
@@ -57,6 +62,8 @@ export class ARSession {
   viewW = 0
   viewH = 0
   dpr = 1
+  /** Low once frames were too slow; stays low (see quality.ts). */
+  quality: Quality
 
   private readonly opts: ARSessionOptions
   private readonly ctx: CanvasRenderingContext2D
@@ -64,12 +71,29 @@ export class ARSession {
   private pending: TrackerFrame | null = null
   private running = false
   private raf = 0
+  private sceneReady: Promise<void> | null = null
+  private frameWatch = new FrameTimeWatch()
 
   constructor(opts: ARSessionOptions) {
     this.opts = opts
+    this.quality = opts.quality ?? 'high'
     this.ctx = opts.bg.getContext('2d')!
     this.growth = new GrowthController(opts.style.growSeconds)
     new ResizeObserver(() => this.layout()).observe(opts.stage)
+  }
+
+  /** Average display frame time over the last 2 s, ms. */
+  get frameMs(): number {
+    return this.frameWatch.averageMs
+  }
+
+  /**
+   * Builds the 3D scene and compiles its shaders ahead of time (the card page does this while the
+   * greeting is on screen), so the tree starts growing without a hitch. Safe to call more than once;
+   * start() waits for the same work.
+   */
+  warmUp(fovDeg = loadFov()): Promise<void> {
+    return (this.sceneReady ??= this.buildScene(fovDeg))
   }
 
   /**
@@ -81,9 +105,10 @@ export class ARSession {
     this.running = true
     this.growth = new GrowthController(this.opts.style.growSeconds)
     this.state = this.growth.update(performance.now())
+    this.frameWatch = new FrameTimeWatch()
     const fovDeg = settings.fovDeg ?? loadFov()
     this.layout()
-    await this.buildScene(fovDeg)
+    await this.warmUp(fovDeg)
     if (!this.running) return
     const tracker = new Tracker(source, this.opts.markerSizeM, (f) => this.onFrame(f), {
       ...settings,
@@ -109,18 +134,29 @@ export class ARSession {
 
   layout(): void {
     const { stage, bg } = this.opts
-    this.viewW = stage.clientWidth
-    this.viewH = stage.clientHeight
-    this.dpr = Math.min(2, window.devicePixelRatio || 1)
+    // While the camera screen is still hidden (warming up), size things for the window.
+    this.viewW = stage.clientWidth || window.innerWidth
+    this.viewH = stage.clientHeight || window.innerHeight
+    this.dpr = this.quality === 'low' ? 1 : Math.min(2, window.devicePixelRatio || 1)
     bg.width = Math.round(this.viewW * this.dpr)
     bg.height = Math.round(this.viewH * this.dpr)
     this.scene?.resize(this.viewW, this.viewH, this.dpr)
   }
 
+  /** Pixel ratio 1, half the snow, no bloom. */
+  setQuality(quality: Quality): void {
+    this.quality = quality
+    this.scene?.setQuality(quality)
+    this.layout()
+  }
+
   private async buildScene(fovDeg: number): Promise<void> {
-    if (this.scene || this.sceneError) return
     const t0 = performance.now()
+    this.layout()
     const { opts } = this
+    // Hand the main thread back between the heavy steps, so a tap (on Start) is never kept
+    // waiting for all of them at once.
+    const breathe = () => new Promise((r) => setTimeout(r, 0))
     try {
       const scene = await ARScene.create({
         canvas: opts.gl,
@@ -129,8 +165,13 @@ export class ARSession {
         style: opts.style,
         forceWebGL: opts.forceWebGL,
       })
-      scene.setTree(generateTree(opts.seed, opts.style))
+      await breathe()
+      const tree = generateTree(opts.seed, opts.style)
+      await breathe()
+      scene.setTree(tree)
+      scene.setQuality(this.quality)
       scene.resize(this.viewW, this.viewH, this.dpr)
+      await breathe()
       // A portrait 720p frame stands in for the camera's until the first one arrives.
       await scene.prepare(cameraModel(720, 1280, this.viewW, this.viewH, fovDeg))
       this.scene = scene
@@ -174,6 +215,8 @@ export class ARSession {
       this.pending = null
     }
     if (!this.model) return
+    if (this.frameWatch.tick(now) && this.quality === 'high' && this.opts.adaptiveQuality !== false)
+      this.setQuality('low')
     this.state = this.growth.update(now)
     this.scene?.render(this.model, this.pose, this.state, this.showTree)
     this.opts.onUpdate?.(this.state, now)

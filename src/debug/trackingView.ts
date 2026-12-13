@@ -4,6 +4,7 @@
  *
  * URL options: ?source=synthetic  ?autostart=1  ?dropouts=1 (synthetic: hide the card for 1.5 s
  * every 12 s)  ?seed=<card id>  ?debug=1 (overlay + corners on)  ?webgl=1 (force WebGL 2)
+ * ?quality=low (start at the low quality slow phones drop to)
  */
 import rawDesign from '../../marker/marker.json'
 import type { GrowthState } from '../ar/growth.ts'
@@ -61,6 +62,7 @@ root.innerHTML = `
       <span>Detection size</span>
       <select id="det-size">
         <option value="480">480 px</option>
+        <option value="600">600 px</option>
         <option value="720">720 px</option>
         <option value="960">960 px</option>
         <option value="1280">1280 px</option>
@@ -98,6 +100,7 @@ const session = new ARSession({
   seed,
   style: TREE_STYLE,
   forceWebGL: params.has('webgl'),
+  quality: params.get('quality') === 'low' ? 'low' : 'high',
   onFrame: updateStats,
   onDrawFrame: drawOverlay,
   onUpdate,
@@ -139,8 +142,13 @@ fovInput.addEventListener('input', () => {
 })
 const detSize = $<HTMLSelectElement>('det-size')
 detSize.value = '720'
+/** Picking a size by hand turns off the automatic step-down (see detectionRate.ts). */
+let detSizeManual = false
 detSize.addEventListener('change', () => {
-  if (session.tracker) session.tracker.settings.detectLongSide = Number(detSize.value)
+  detSizeManual = true
+  if (!session.tracker) return
+  session.tracker.settings.detectLongSide = Number(detSize.value)
+  session.tracker.settings.adaptiveDetection = false
 })
 $('regrow').addEventListener('click', () => session.growth.regrow())
 $<HTMLInputElement>('show-tree').addEventListener('change', () => (session.showTree = checked('show-tree')))
@@ -159,6 +167,10 @@ const stats = {
   trackHz: 0,
   workerMs: 0,
   renderFps: 0,
+  /** Average display frame time over the last 2 s; above 22 ms drops quality. */
+  frameMs: 0,
+  quality: 'high' as 'high' | 'low',
+  detectLongSide: 0,
   /** Time spent building shaders before tracking started. */
   prepareMs: 0,
   detected: false,
@@ -186,7 +198,9 @@ function updateStats(f: TrackerFrame) {
   stats.frames++
   frameTimes.push(f.time)
   frameTimes = frameTimes.filter((t) => f.time - t < 1000)
-  stats.trackHz = frameTimes.length
+  // Results per second from the gaps between them (counting results in a 1 s window reads 31 at 30 Hz).
+  const span = frameTimes.length > 1 ? f.time - frameTimes[0] : 0
+  stats.trackHz = span ? Math.round(((frameTimes.length - 1) * 1000) / span) : 0
   stats.workerMs = stats.workerMs * 0.9 + f.workerMs * 0.1
   stats.frameSize = `${f.bitmap.width}×${f.bitmap.height}`
   stats.detSize = `${f.detW}×${f.detH}`
@@ -249,7 +263,8 @@ function renderStats() {
   $<HTMLSpanElement>('status').textContent = `${PHASE_LABEL[stats.phase]}${progress}${marker}`
   const lines = [
     `${stats.source} ${stats.frameSize} → detect ${stats.detSize} · ${stats.workerReadsFrames ? 'worker reads frames' : 'main thread reads frames'} · ${stats.backend}`,
-    `Tracking ${stats.trackHz} Hz · worker ${fmt(stats.workerMs)} ms · drawing ${stats.renderFps} fps · shaders ${stats.prepareMs} ms`,
+    `Tracking ${stats.trackHz} Hz · worker ${fmt(stats.workerMs)} ms · drawing ${stats.renderFps} fps (${fmt(stats.frameMs)} ms/frame) · shaders ${stats.prepareMs} ms`,
+    `Quality ${stats.quality}${stats.quality === 'low' ? ' (pixel ratio 1, half snow, no bloom)' : ''} · detection ${stats.detectLongSide} px${detSizeManual ? ' (manual)' : ' (auto)'}`,
     stats.detected
       ? `Found · ${stats.bitErrors} bit errors · jitter (last 1 s) ${fmt(stats.jitterDeg, 2)}° / ${fmt(stats.jitterMm, 2)} mm`
       : 'Not found',
@@ -321,6 +336,13 @@ function onUpdate(state: GrowthState, now: number) {
   stats.phase = state.phase
   stats.grow = state.grow
   stats.visibility = state.visibility
+  stats.frameMs = session.frameMs
+  stats.quality = session.quality
+  const size = session.tracker?.settings.detectLongSide ?? 0
+  if (size !== stats.detectLongSide) {
+    stats.detectLongSide = size
+    detSize.value = String(size)
+  }
 }
 
 // ---- start ----------------------------------------------------------------------------------
@@ -348,6 +370,7 @@ async function start(kind: 'camera' | 'synthetic') {
   await session.start(source, {
     fovDeg: Number(fovInput.value),
     detectLongSide: Number(detSize.value),
+    adaptiveDetection: !detSizeManual,
     filters: currentFilters(),
   })
   stats.prepareMs = session.prepareMs

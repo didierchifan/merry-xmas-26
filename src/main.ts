@@ -20,6 +20,8 @@ const seed = id ?? DEFAULT_SEED
 const platform = platformOf(navigator.userAgent, navigator.maxTouchPoints)
 const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
 const LANDING_THEME = themeColor?.content ?? '#0f1f17'
+/** Let the greeting finish arriving before the shader compile takes the main thread. */
+const WARM_UP_AFTER_MS = 600
 
 async function main() {
   const greeting = greetingFor(id ? await fetchCard(id) : null)
@@ -28,6 +30,7 @@ async function main() {
   const landing = createLanding(greeting)
   const shell = createARShell(greeting)
   document.querySelector('#app')!.replaceChildren(landing.el, shell.el)
+  performance.mark('landing-shown')
 
   // The 3D code is the big download: start it now, while the greeting is being read.
   let treeModule: Promise<typeof import('./app/treeRun.ts')> | null = null
@@ -36,7 +39,7 @@ async function main() {
       treeModule = null
       throw err
     }))
-  loadTree().catch(() => {})
+  const shownAt = performance.now()
 
   let run: TreeRun | null = null
   let stream: MediaStream | null = null
@@ -132,6 +135,23 @@ async function main() {
     landing.setBusy(false)
     landing.button.focus({ preventScroll: true })
   }
+
+  // Once it's here, build the scene and compile its shaders while the greeting is being read, so
+  // Start doesn't wait for it and the growth doesn't stutter. (After the greeting's own entrance,
+  // which the compile would otherwise interrupt.) A browser that can't do 3D is told so right away.
+  loadTree()
+    .then(async (mod) => {
+      const wait = WARM_UP_AFTER_MS - (performance.now() - shownAt)
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+      run ??= new mod.TreeRun(shell, seed)
+      await run.warmUp()
+      performance.mark('tree-ready')
+    })
+    .catch((err: Error) => {
+      if (err.name !== 'No3DError' || !shell.el.hidden) return
+      problem = problemCopy('no-3d', platform)
+      landing.showProblem(problem)
+    })
 
   landing.button.addEventListener('click', async () => {
     if (landing.action !== 'copy-link' || !problem) return void start()

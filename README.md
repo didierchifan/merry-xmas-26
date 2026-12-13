@@ -5,14 +5,15 @@ Printed cards with a QR code on the front and an AR marker on the back. Scanning
 
 Requires Node ≥ 22.18. Scripts are plain `.ts` files that Node runs with its built-in type stripping.
 
-| Command                | What it does                                                   |
-| ---------------------- | -------------------------------------------------------------- |
-| `npm run dev`          | Dev server: `/`, `/c/:id` and `/debug.html`                    |
-| `npm run dev:phone`    | Same over HTTPS on your Wi-Fi, with a QR code to a card's page |
-| `npm run build`        | Typecheck, then build both pages into `dist/`                  |
-| `npm run check`        | Typecheck, lint, Prettier check, tests                         |
-| `npm run marker:check` | Validate `marker/marker.json` and write `marker/marker.svg`    |
-| `npm run cards`        | Write the print files to `print/` from `cards.json`            |
+| Command                | What it does                                                    |
+| ---------------------- | --------------------------------------------------------------- |
+| `npm run dev`          | Dev server: `/`, `/c/:id` and `/debug.html`                     |
+| `npm run dev:phone`    | Same over HTTPS on your Wi-Fi, with a QR code to a card's page  |
+| `npm run build`        | Typecheck, build both pages into `dist/`, check the size budget |
+| `npm run size`         | Size budget of the card page in `dist/` (gzipped)               |
+| `npm run check`        | Typecheck, lint, Prettier check, tests                          |
+| `npm run marker:check` | Validate `marker/marker.json` and write `marker/marker.svg`     |
+| `npm run cards`        | Write the print files to `print/` from `cards.json`             |
 
 ## Printing
 
@@ -150,6 +151,33 @@ Debug page URL options, which can be combined:
 | `?source=synthetic&autostart=1` | Runs on the synthetic camera, no phone needed                                                        |
 | `?dropouts=1`                   | With the synthetic camera: hides the marker 6–7.5 s out of every 12 s, to test hold, fade and resume |
 | `?webgl=1`                      | Forces the WebGL 2 renderer                                                                          |
+| `?quality=low`                  | Starts at the low quality that slow phones drop to                                                   |
+
+## Performance
+
+- **First screen.** The greeting needs about 9 KB (gzipped) of JS and CSS; three.js and the rest
+  of the 3D code (about 255 KB) load in the background once it's on screen. `npm run build` fails
+  if the first screen goes over 30 KB or the whole card page over 1 MB (`scripts/size-check.ts`).
+  three.js is its own chunk, so it stays cached when the app changes.
+- **No hitch when the tree starts.** While the greeting is on screen, the page builds the 3D scene
+  and compiles its shaders (in short steps, so a tap is never kept waiting long). Start then only
+  waits for the camera. A browser that can't show 3D is told so before Start is tapped.
+- **Adaptive quality.** If the average frame time over 2 s goes above 22 ms (under ~45 fps), the
+  page switches to pixel ratio 1, half the snow and no bloom, and stays there
+  (`src/ar/quality.ts`). The debug page shows the frame time and the quality.
+- **Detection at 15–30 Hz.** Frames are never detected more than 30 times a second. If detection
+  itself can't keep 15 Hz, it works on a smaller image (720 → 600 → 480 px). A camera that is just
+  slow, as in dim light, doesn't count (`src/tracking/detectionRate.ts`). Picking a size by hand in
+  the debug panel turns this off.
+- While there's no tree on screen, the 3D layer isn't drawn at all, which leaves more time and
+  less heat for detection.
+
+Measured in headless Chrome, with the production build emulating a mid-range phone (Slow 4G,
+CPU slowed 4×, pixel ratio 3) and a recorded card as the camera:
+
+- The greeting shows at 0.65 s; the scene is ready at 2.4 s.
+- From Start to the grown tree: no long tasks, and every frame within 16.8 ms (60 fps).
+- With frames forced over 22 ms, quality drops 2 s later.
 
 ## Deploy
 

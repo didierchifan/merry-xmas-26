@@ -4,8 +4,10 @@
  * Frame-synced: each result comes back with the exact frame it was computed from, so the caller
  * draws that frame as the background and the overlay can never lag behind the picture. A frame
  * that arrives while the worker is busy is skipped; the newest one is processed as soon as it is free.
+ * Detection runs at 15–30 Hz (see detectionRate.ts).
  */
 import type { DetectionOutput, DetectorOptions } from './detector.ts'
+import { DETECTION_RATE, DetectionRate } from './detectionRate.ts'
 import { DEFAULT_FOV_DEG, detectionSize, intrinsicsFor } from './fov.ts'
 import type { Mat3, Vec3 } from './math.ts'
 import { DEFAULT_FILTERS, PoseTracker, type FilterSettings, type TrackedPose } from './poseTracker.ts'
@@ -17,13 +19,16 @@ export interface TrackerSettings {
   fovDeg: number
   /** Long side of the frame the detector sees, in pixels. */
   detectLongSide: number
+  /** Shrink detectLongSide when detection can't keep 15 Hz (see detectionRate.ts). */
+  adaptiveDetection: boolean
   detector: Partial<DetectorOptions>
   filters: FilterSettings
 }
 
 export const DEFAULT_TRACKER_SETTINGS: TrackerSettings = {
   fovDeg: DEFAULT_FOV_DEG,
-  detectLongSide: 720,
+  detectLongSide: DETECTION_RATE.sizes[0],
+  adaptiveDetection: true,
   detector: {},
   filters: DEFAULT_FILTERS,
 }
@@ -57,6 +62,7 @@ export class Tracker {
   private busy = false
   private dirty = false
   private seq = 0
+  private readonly rate = new DetectionRate()
   private readback: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null
 
   constructor(
@@ -100,14 +106,19 @@ export class Tracker {
     this.pending.clear()
   }
 
-  private next(): void {
+  /** `fromSource`: a new frame arrived (rather than a skipped one being picked up). */
+  private next(fromSource = true): void {
     if (!this.running) return
+    const now = performance.now()
+    if (!this.rate.shouldOffer(now)) return
+    if (fromSource) this.rate.offered(now)
     if (this.busy) {
       this.dirty = true
       return
     }
     this.busy = true
     this.dirty = false
+    this.rate.sent(now)
     this.send().catch((err) => {
       console.error(err)
       this.busy = false
@@ -176,6 +187,10 @@ export class Tracker {
       workerMs: msg.type === 'result' ? msg.ms : 0,
       truth: frame.truth,
     })
-    if (this.dirty) this.next()
+    if (this.settings.adaptiveDetection) {
+      const smaller = this.rate.result(performance.now(), this.settings.detectLongSide)
+      if (smaller) this.settings.detectLongSide = smaller
+    }
+    if (this.dirty) this.next(false)
   }
 }

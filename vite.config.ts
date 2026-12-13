@@ -129,11 +129,16 @@ export default defineConfig(({ mode }) => ({
     mode === 'phone' ? [basicSsl(), phoneQr(), treeLabSave(), cardsData()] : [treeLabSave(), cardsData()],
   server: mode === 'phone' ? { host: true } : {},
   build: {
+    // three.js is one ~850 KB (240 KB gzipped) chunk on purpose: it loads in the background once
+    // the greeting is on screen. scripts/size-check.ts holds the budgets that matter.
+    chunkSizeWarningLimit: 900,
     rolldownOptions: {
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         debug: resolve(import.meta.dirname, 'debug.html'),
       },
+      // Its own chunk, so it stays cached when the app code changes.
+      output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }] } },
     },
   },
   worker: { format: 'es' as const },

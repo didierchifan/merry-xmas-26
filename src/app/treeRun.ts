@@ -45,6 +45,15 @@ export class TreeRun {
     })
   }
 
+  /**
+   * Builds the scene and compiles its shaders before the camera starts, so growth starts without
+   * a hitch. Throws No3DError if this browser can't show the tree.
+   */
+  async warmUp(): Promise<void> {
+    await this.session.warmUp()
+    if (this.session.sceneError) throw new No3DError(this.session.sceneError)
+  }
+
   /** Tracks the camera playing in the shell's <video>. Throws No3DError if the tree can't be shown. */
   async start(): Promise<void> {
     this.phase = null
