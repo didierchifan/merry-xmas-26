@@ -12,7 +12,7 @@ import {
   renderMarkerSvg,
   type MarkerDesign,
 } from '../src/marker/design.ts'
-import { DEFAULT_VERTICAL_FOV_DEG, focalLengthPx } from '../src/tracking/fov.ts'
+import { DEFAULT_FOV_DEG, focalLengthPx } from '../src/tracking/fov.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const designPath = resolve(root, 'marker/marker.json')
@@ -71,7 +71,7 @@ console.log(
 
 // How many camera pixels each cell covers, head-on, at the default FOV.
 const heights = [480, 720, 960]
-console.log(`  px per cell   (head-on, ${DEFAULT_VERTICAL_FOV_DEG}° vertical FOV; ≥ 4 px reads reliably)`)
+console.log(`  px per cell   (head-on, ${DEFAULT_FOV_DEG}° FOV on the long side; ≥ 4 px reads reliably)`)
 console.log(`    frame height ${heights.map((h) => `${h} px`.padStart(8)).join('')}`)
 for (const distM of [0.2, 0.35, 0.5]) {
   const cells = heights.map((h) => ((focalLengthPx(h) * design.cellMm) / 1000 / distM).toFixed(1).padStart(8))

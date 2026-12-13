@@ -1,0 +1,164 @@
+:root {
+  color-scheme: dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  background: #000;
+  color: #f2f2f2;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.stage {
+  position: fixed;
+  inset: 0;
+  background: #000;
+}
+
+.stage video,
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.stage video {
+  object-fit: cover;
+}
+
+.start {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  background: #0f1f17;
+}
+
+.start[hidden] {
+  display: none;
+}
+
+.start h1 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.start p {
+  margin: 0;
+  max-width: 36ch;
+  color: #b9c4bd;
+  line-height: 1.45;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+button {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 600;
+  background: #f3efe6;
+  color: #0f1f17;
+  touch-action: manipulation;
+}
+
+button.secondary {
+  background: transparent;
+  color: #f3efe6;
+  box-shadow: inset 0 0 0 1px rgba(243, 239, 230, 0.4);
+}
+
+.error {
+  color: #ff8a8a;
+}
+
+.hud {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 45dvh;
+  overflow: auto;
+  padding: 10px 14px max(10px, env(safe-area-inset-bottom));
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud summary {
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.stats {
+  margin: 4px 0 8px;
+  color: #d6d6d6;
+}
+
+.control {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0;
+}
+
+.control span {
+  display: flex;
+  justify-content: space-between;
+}
+
+.control input[type='range'] {
+  width: 100%;
+  height: 28px;
+}
+
+.control select {
+  font: inherit;
+  font-size: 16px;
+  padding: 4px;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+fieldset {
+  margin: 8px 0;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+}
+
+.hint {
+  margin: 0 0 6px;
+  color: #a9b5ad;
+}

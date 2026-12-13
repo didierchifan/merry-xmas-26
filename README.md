@@ -5,13 +5,14 @@ Printed cards with a QR code on the front and an AR marker on the back. Scanning
 
 Requires Node ≥ 22.18. Scripts are plain `.ts` files that Node runs with its built-in type stripping.
 
-| Command                | What it does                                                |
-| ---------------------- | ----------------------------------------------------------- |
-| `npm run dev`          | Dev server: `/`, `/c/:id` and `/debug.html`                 |
-| `npm run build`        | Typecheck, then build both pages into `dist/`               |
-| `npm run check`        | Typecheck, lint, Prettier check, tests                      |
-| `npm run marker:check` | Validate `marker/marker.json` and write `marker/marker.svg` |
-| `npm run cards`        | Write the print files to `print/` from `cards.json`         |
+| Command                | What it does                                                    |
+| ---------------------- | --------------------------------------------------------------- |
+| `npm run dev`          | Dev server: `/`, `/c/:id` and `/debug.html`                     |
+| `npm run dev:phone`    | Same over HTTPS on your Wi-Fi, with a QR code to the debug page |
+| `npm run build`        | Typecheck, then build both pages into `dist/`                   |
+| `npm run check`        | Typecheck, lint, Prettier check, tests                          |
+| `npm run marker:check` | Validate `marker/marker.json` and write `marker/marker.svg`     |
+| `npm run cards`        | Write the print files to `print/` from `cards.json`             |
 
 ## Printing
 
@@ -39,8 +40,34 @@ the pattern and its own 90°, 180° and 270° rotations. The current pattern has
 is the maximum for a 6×6 grid, so the tracker still gets the orientation right with up to 11
 misread bits.
 
-The marker code (`src/marker/design.ts`) is shared by the app, the print scripts and the tests. Field of
-view defaults live in `src/tracking/fov.ts`.
+The marker code (`src/marker/design.ts`) is shared by the app, the print scripts and the tests.
+
+## Testing tracking on a phone
+
+1. Run `npm run dev:phone` with the phone on the same Wi-Fi as the computer, and scan the QR code
+   it prints. The certificate is self-signed, so accept the warning (Safari: _Show Details → visit
+   this website_; Chrome: _Advanced → Proceed_). Phones only give camera access to HTTPS pages. A
+   Vercel preview deploy works too: open `/debug.html` there.
+2. Tap **Use camera** and point the phone at the back of a printed card from 20–50 cm. Red dots mark
+   the detected corners (the ringed one is the marker's top-left), the green square is the 40 mm
+   marker drawn at the estimated pose, the yellow outline is the card, and the axes show x (red,
+   printed right), y (green, printed top) and z (blue, out of the card).
+3. Tap the bar at the bottom to open the panel: tracking rate, detection time, distance, tilt and
+   jitter, plus the controls below.
+
+**Calibrating the field of view.** The camera's field of view sets the focal length used for the
+pose, the crop of the video shown on screen and the three.js camera, all from
+`src/tracking/fov.ts`. A wrong value mostly shows up as a wrong distance. Hold the phone exactly
+30 cm from the marker (measure it), then move the **FOV** slider until the distance reads 30 cm.
+The value is saved in the browser for that phone. The default is 63°, measured on the long side of
+the frame (vertical when the phone is upright).
+
+The other controls are **Detection size** (the long side of the image the detector works on;
+larger is more precise up close and slower), the One Euro smoothing sliders (_min cutoff_ lower =
+steadier at rest, _beta_ higher = less lag when moving), _Smoothing off_ to see the raw pose, and
+_Show candidate quads_ to see every shape the detector considered. The **Synthetic camera** button
+(or `/debug.html?source=synthetic&autostart=1`) runs the whole pipeline on a rendered card with a
+known pose, and the panel then also shows the error against that pose. Use it for desktop testing.
 
 ## Deploy
 

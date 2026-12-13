@@ -4,8 +4,12 @@ import { join, resolve } from 'node:path'
 import { Resvg } from '@resvg/resvg-js'
 import jsQR from 'jsqr'
 import { describe, expect, it } from 'vitest'
-import { CARD_HEIGHT_MM, CARD_WIDTH_MM, MARKER_CENTER_ON_BACK_MM } from '../../src/card/geometry.ts'
+import { BLEED_MM, CARD_HEIGHT_MM, CARD_WIDTH_MM, MARKER_CENTER_ON_BACK_MM } from '../../src/card/geometry.ts'
 import { parseMarkerDesign } from '../../src/marker/design.ts'
+import { createDetector } from '../../src/tracking/detector.ts'
+import { intrinsicsFor } from '../../src/tracking/fov.ts'
+import { markerModel, projectPoint } from '../../src/tracking/pose.ts'
+import { orbitPose, renderSynthetic } from '../../src/tracking/synth.ts'
 import { loadArt, rasterizeArt } from './art.ts'
 import { faceToSvg, type Face } from './face.ts'
 import { buildBack, buildFront, layoutProblems, qrPlate, QR_SIZE_MM, TRIM } from './faces.ts'
@@ -62,6 +66,50 @@ describe('back', () => {
     expect(h).toBeCloseTo(marker.sizeMm, 9)
     expect((Math.min(...xs) + Math.max(...xs)) / 2 - TRIM.x).toBeCloseTo(MARKER_CENTER_ON_BACK_MM.x, 9)
     expect((Math.min(...ys) + Math.max(...ys)) / 2 - TRIM.y).toBeCloseTo(MARKER_CENTER_ON_BACK_MM.y, 9)
+  })
+
+  it('is found by the tracker as printed (artwork, margin and cut line included)', () => {
+    // Rasterise back.svg at 12 px/mm and use it as the card's texture in the synthetic camera.
+    const pxPerMm = 12
+    const img = new Resvg(faceToSvg(face), {
+      fitTo: { mode: 'width', value: Math.round(face.width * pxPerMm) },
+      font: { loadSystemFonts: false },
+    }).render()
+    // `pixels` copies the whole buffer on every access: read it once.
+    const { width: iw, height: ih, pixels } = img
+    const texture = (x: number, y: number) => {
+      if (x < 0 || y < 0 || x > CARD_WIDTH_MM || y > CARD_HEIGHT_MM) return null
+      const px = Math.min(iw - 1, Math.floor((x + BLEED_MM) * pxPerMm))
+      const py = Math.min(ih - 1, Math.floor((y + BLEED_MM) * pxPerMm))
+      const i = (py * iw + px) * 4
+      return (pixels[i] * 77 + pixels[i + 1] * 150 + pixels[i + 2] * 29) >> 8
+    }
+    const W = 405
+    const H = 720
+    const K = intrinsicsFor(W, H, 63)
+    const detector = createDetector(marker)
+    for (const [distance, tilt, azimuth] of [
+      [0.25, 20, 0],
+      [0.45, 50, 200],
+    ]) {
+      const { R, t } = orbitPose(distance, tilt, azimuth)
+      const gray = renderSynthetic({
+        width: W,
+        height: H,
+        K,
+        R,
+        t,
+        texture,
+        supersample: 2,
+        blur: 0.8,
+        noise: 3,
+      })
+      const found = detector.detect({ width: W, height: H, data: gray }).marker
+      expect(found, `found at ${distance} m`).not.toBeNull()
+      const truth = markerModel(marker.sizeMm / 1000).flatMap((X) => projectPoint(R, t, X, K))
+      const rms = Math.sqrt(found!.corners.reduce((s, v, i) => s + (v - truth[i]) ** 2, 0) / 4)
+      expect(rms).toBeLessThan(0.3)
+    }
   })
 
   it('cuts at the CR80 size', () => {
