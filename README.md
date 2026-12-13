@@ -5,19 +5,20 @@ Printed cards with a QR code on the front and an AR marker on the back. Scanning
 
 Requires Node ≥ 22.18. Scripts are plain `.ts` files that Node runs with its built-in type stripping.
 
-| Command                | What it does                                                    |
-| ---------------------- | --------------------------------------------------------------- |
-| `npm run dev`          | Dev server: `/`, `/c/:id` and `/debug.html`                     |
-| `npm run dev:phone`    | Same over HTTPS on your Wi-Fi, with a QR code to the debug page |
-| `npm run build`        | Typecheck, then build both pages into `dist/`                   |
-| `npm run check`        | Typecheck, lint, Prettier check, tests                          |
-| `npm run marker:check` | Validate `marker/marker.json` and write `marker/marker.svg`     |
-| `npm run cards`        | Write the print files to `print/` from `cards.json`             |
+| Command                | What it does                                                   |
+| ---------------------- | -------------------------------------------------------------- |
+| `npm run dev`          | Dev server: `/`, `/c/:id` and `/debug.html`                    |
+| `npm run dev:phone`    | Same over HTTPS on your Wi-Fi, with a QR code to a card's page |
+| `npm run build`        | Typecheck, then build both pages into `dist/`                  |
+| `npm run check`        | Typecheck, lint, Prettier check, tests                         |
+| `npm run marker:check` | Validate `marker/marker.json` and write `marker/marker.svg`    |
+| `npm run cards`        | Write the print files to `print/` from `cards.json`            |
 
 ## Printing
 
 1. In `cards.json`, set `baseUrl` to where the app is deployed and add one entry per card (`id`,
-   `name` and an optional `message`). Each QR code opens `<baseUrl>/c/<id>`.
+   `name` and an optional `message`). Each QR code opens `<baseUrl>/c/<id>`, which greets the
+   person by name and shows their message once the tree has grown.
 2. Put the artwork in `art/` (see [art/README.md](art/README.md)). Placeholders are used until then.
 3. Run `npm run cards`. It writes these files to `print/`:
    - `front-<id>.svg` (one per card) and `back.svg`: true-size faces with separate layers for the
@@ -42,14 +43,44 @@ misread bits.
 
 The marker code (`src/marker/design.ts`) is shared by the app, the print scripts and the tests.
 
-## Testing tracking on a phone
+## The card page
+
+What someone sees after scanning their card:
+
+1. **Greeting.** "Merry Christmas, Alex", three short steps (turn the card over, lay it flat in good
+   light, tap Start) and a **Start** button. An id that isn't in `cards.json`, or no id at all,
+   gets a plain "Merry Christmas" and still works, with a tree of its own.
+2. **Camera.** Start opens the camera screen and asks for the camera. Hints at the bottom guide
+   the search: "Flip your card and lay it on a table", then "Looking for the marker…", then, after
+   8 s without finding it, tips on light, distance, framing and glare. If the card goes out of view
+   once the tree is up: "Point your camera back at the card".
+3. **Tree.** It grows out of the card. Then the card's message fades in; tapping the screen grows
+   the tree again. The × button or the phone's back button closes the camera.
+
+If the camera can't start, the greeting comes back with what happened and what to do. Camera
+blocked (with the settings path for iPhone or Android), no camera, camera busy, a browser without
+camera access or 3D (the button then copies the link to open in Safari or Chrome), or a failed
+download. The screen stays awake while the camera is open.
+
+Each card's name and message are published as `/cards/<id>.json`, and the page loads only its
+own. So one card's link doesn't carry everyone else's names and messages in its code. Ids work
+like passwords that are easy to guess, though, so don't put anything private in a message. The page
+asks search engines not to index it.
+
+The code is in `src/main.ts` and `src/app/`. The hint sequence, greetings and error messages are
+plain functions with tests (`src/app/app.test.ts`). The 3D code loads in the background while the
+greeting is on screen, so the first screen stays small.
+
+## Testing on a phone
 
 1. Run `npm run dev:phone` with the phone on the same Wi-Fi as the computer, and scan the QR code
-   it prints. The certificate is self-signed, so accept the warning (Safari: _Show Details → visit
-   this website_; Chrome: _Advanced → Proceed_). Phones only give camera access to HTTPS pages. A
-   Vercel preview deploy works too: open `/debug.html` there.
-2. Tap **Use camera** and point the phone at the back of a printed card from 20–50 cm. The tree
-   grows out of the card (see [The tree on the card](#the-tree-on-the-card)).
+   it prints. It opens the first card's page, as a printed card would. The debug page's address is
+   printed under it. The certificate is self-signed, so accept the warning (Safari: _Show Details →
+   visit this website_; Chrome: _Advanced → Proceed_). Phones only give camera access to HTTPS
+   pages. A Vercel preview deploy works too.
+2. On the debug page (`/debug.html`), tap **Use camera** and point the phone at the back of a
+   printed card from 20–50 cm. The tree grows out of the card (see
+   [The tree on the card](#the-tree-on-the-card)).
 3. Tap the bar at the bottom to open the panel: tracking rate, detection time, distance, tilt and
    jitter, plus the controls below. Turn on **Debug overlay** and **Detected corners** (or open
    `/debug.html?debug=1`) to check the tracking itself: red dots mark the detected corners (the
@@ -94,9 +125,10 @@ ornaments and garland 60–90 %, star 90–100 %. Wind and twinkle run all the t
 
 ## The tree on the card
 
-On `/debug.html` the tree stands on the marker centre (`TREE_ORIGIN_MM` in
-`src/card/geometry.ts`), 12–15 cm tall, upright from the card. The scene lives in
-`src/ar/arScene.ts`; the timing rules live in `src/ar/growth.ts`, with their tests next to it.
+The tree stands on the marker centre (`TREE_ORIGIN_MM` in `src/card/geometry.ts`), 12–15 cm
+tall, upright from the card. The scene lives in `src/ar/arScene.ts`; the timing rules live in
+`src/ar/growth.ts`, with their tests next to it. `src/ar/session.ts` runs camera → tracker → tree
+for both the card page and the debug page, so the debug page shows exactly what people get.
 
 - The tree starts growing after the marker is seen in 5 frames in a row, and takes 5 s.
 - An invisible card-sized box under the card hides everything below the surface, so the trunk
@@ -104,7 +136,7 @@ On `/debug.html` the tree stands on the marker centre (`TREE_ORIGIN_MM` in
 - A soft contact shadow under the crown sits the tree on the card. Snow falls around it.
 - If the marker is lost, the tree stays for 0.5 s, then fades out. If the marker comes back within
   10 s, the tree comes back fully grown; after that, it grows again from the start.
-- **Grow again** in the panel replays the growth.
+- **Grow again** in the debug panel replays the growth (on the card page: tap the grown tree).
 
 The camera picture and the tree are drawn in the same frame from the same tracker result, so the
 tree doesn't lag behind the card.

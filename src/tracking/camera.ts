@@ -1,6 +1,7 @@
 /** The rear camera as a <video>, with the ways it can fail named so the UI can explain them. */
+import type { CameraProblem } from './cameraProblems.ts'
 
-export type CameraProblem = 'insecure' | 'unsupported' | 'denied' | 'not-found' | 'in-use' | 'failed'
+export type { CameraProblem }
 
 export class CameraError extends Error {
   readonly problem: CameraProblem

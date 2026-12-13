@@ -286,6 +286,13 @@ export class ARScene {
     return performance.now() - t0
   }
 
+  /** Forget the last pose and clear the canvas, for when tracking stops. */
+  reset() {
+    this.hasPose = false
+    this.anchor.visible = false
+    this.pipeline.render()
+  }
+
   setBloom(on: boolean) {
     this.pipeline.outputNode = on ? this.outputs.bloom : this.outputs.plain
     this.pipeline.needsUpdate = true

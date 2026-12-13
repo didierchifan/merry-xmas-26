@@ -1,24 +1,20 @@
 /**
- * Tracking debug view: camera (or synthetic camera) → detector worker → pose → tree on the card.
- *
- * Drawing runs once per display frame. The camera image and the pose always come from the same
- * tracker frame, so the tree can't drift against the picture; between tracker frames only the
- * animation moves.
+ * Tracking debug view: camera (or synthetic camera) → detector worker → pose → tree on the card,
+ * with stats, calibration and overlays. The AR loop itself is the app's (src/ar/session.ts).
  *
  * URL options: ?source=synthetic  ?autostart=1  ?dropouts=1 (synthetic: hide the card for 1.5 s
  * every 12 s)  ?seed=<card id>  ?debug=1 (overlay + corners on)  ?webgl=1 (force WebGL 2)
  */
 import rawDesign from '../../marker/marker.json'
-import { ARScene } from '../ar/arScene.ts'
-import { GrowthController, type GrowthState } from '../ar/growth.ts'
+import type { GrowthState } from '../ar/growth.ts'
+import { ARSession } from '../ar/session.ts'
 import { parseMarkerDesign } from '../marker/design.ts'
 import { CameraError, openCamera, stopStream } from '../tracking/camera.ts'
-import { cameraModel, FOV_RANGE_DEG, loadFov, saveFov, type CameraModel } from '../tracking/fov.ts'
+import { FOV_RANGE_DEG, loadFov, saveFov, type CameraModel } from '../tracking/fov.ts'
 import { rotationAngle, type Vec3 } from '../tracking/math.ts'
-import { DEFAULT_FILTERS, type FilterSettings, type TrackedPose } from '../tracking/poseTracker.ts'
+import { DEFAULT_FILTERS, type FilterSettings } from '../tracking/poseTracker.ts'
 import { SyntheticSource, VideoSource, type FrameSource } from '../tracking/sources.ts'
-import { Tracker, type TrackerFrame } from '../tracking/tracker.ts'
-import { generateTree } from '../tree/generate.ts'
+import type { TrackerFrame } from '../tracking/tracker.ts'
 import { SAVED_PREVIEW_SEED, TREE_STYLE } from '../tree/style.ts'
 
 const design = parseMarkerDesign(rawDesign)
@@ -87,18 +83,25 @@ root.innerHTML = `
 `
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-const stage = $<HTMLDivElement>('stage')
 const video = $<HTMLVideoElement>('video')
-const bg = $<HTMLCanvasElement>('bg')
-const ctx = bg.getContext('2d')!
 const errorEl = $<HTMLParagraphElement>('error')
 const checked = (id: string) => $<HTMLInputElement>(id).checked
 
-let tracker: Tracker | null = null
-let ar: ARScene | null = null
 let stream: MediaStream | null = null
 let sourceKind = ''
-const growth = new GrowthController(TREE_STYLE.growSeconds)
+const session = new ARSession({
+  stage: $<HTMLDivElement>('stage'),
+  bg: $<HTMLCanvasElement>('bg'),
+  gl: $<HTMLCanvasElement>('gl'),
+  markerSizeM: MARKER_M,
+  marginM: design.marginMm / 1000,
+  seed,
+  style: TREE_STYLE,
+  forceWebGL: params.has('webgl'),
+  onFrame: updateStats,
+  onDrawFrame: drawOverlay,
+  onUpdate,
+})
 
 // ---- controls -------------------------------------------------------------------------------
 const fovInput = $<HTMLInputElement>('fov')
@@ -110,10 +113,11 @@ const sliders: [string, (v: number) => void, () => number][] = [
   ['tmin', (v) => (filters.translation.minCutoff = v), () => filters.translation.minCutoff],
   ['tbeta', (v) => (filters.translation.beta = v), () => filters.translation.beta],
 ]
-const applyFilters = () => {
+const currentFilters = (): FilterSettings => {
   const raw = { minCutoff: 1000, beta: 0, dCutoff: 1 }
-  tracker?.setFilters(checked('filter-off') ? { rotation: raw, translation: raw } : structuredClone(filters))
+  return checked('filter-off') ? { rotation: raw, translation: raw } : structuredClone(filters)
 }
+const applyFilters = () => session.tracker?.setFilters(currentFilters())
 for (const [id, set, get] of sliders) {
   const input = $<HTMLInputElement>(id)
   input.value = String(get())
@@ -129,34 +133,21 @@ const showFov = () => ($<HTMLOutputElement>('fov-out').textContent = `${Number(f
 showFov()
 fovInput.addEventListener('input', () => {
   const v = Number(fovInput.value)
-  if (tracker) tracker.settings.fovDeg = v
+  if (session.tracker) session.tracker.settings.fovDeg = v
   saveFov(v)
   showFov()
 })
 const detSize = $<HTMLSelectElement>('det-size')
 detSize.value = '720'
 detSize.addEventListener('change', () => {
-  if (tracker) tracker.settings.detectLongSide = Number(detSize.value)
+  if (session.tracker) session.tracker.settings.detectLongSide = Number(detSize.value)
 })
-$('regrow').addEventListener('click', () => growth.regrow())
-$<HTMLInputElement>('bloom').addEventListener('change', () => ar?.setBloom(checked('bloom')))
+$('regrow').addEventListener('click', () => session.growth.regrow())
+$<HTMLInputElement>('show-tree').addEventListener('change', () => (session.showTree = checked('show-tree')))
+$<HTMLInputElement>('bloom').addEventListener('change', () => session.scene?.setBloom(checked('bloom')))
 $<HTMLInputElement>('show-debug').addEventListener('change', () => {
-  if (ar) ar.debugEnabled = checked('show-debug')
+  if (session.scene) session.scene.debugEnabled = checked('show-debug')
 })
-
-// ---- layout ---------------------------------------------------------------------------------
-let viewW = 0
-let viewH = 0
-let dpr = 1
-function layout() {
-  viewW = stage.clientWidth
-  viewH = stage.clientHeight
-  dpr = Math.min(2, window.devicePixelRatio || 1)
-  bg.width = Math.round(viewW * dpr)
-  bg.height = Math.round(viewH * dpr)
-  ar?.resize(viewW, viewH, dpr)
-}
-new ResizeObserver(layout).observe(stage)
 
 // ---- stats ----------------------------------------------------------------------------------
 const stats = {
@@ -199,7 +190,7 @@ function updateStats(f: TrackerFrame) {
   stats.workerMs = stats.workerMs * 0.9 + f.workerMs * 0.1
   stats.frameSize = `${f.bitmap.width}×${f.bitmap.height}`
   stats.detSize = `${f.detW}×${f.detH}`
-  stats.workerReadsFrames = tracker?.workerReadsFrames ?? false
+  stats.workerReadsFrames = session.tracker?.workerReadsFrames ?? false
   stats.detected = !!f.pose
   if (f.pose) {
     stats.detections++
@@ -271,11 +262,19 @@ function renderStats() {
 setInterval(renderStats, 250)
 
 // ---- drawing --------------------------------------------------------------------------------
-function drawFrame(f: TrackerFrame, model: CameraModel) {
-  const { crop } = model
-  const W = bg.width
-  const H = bg.height
-  ctx.drawImage(f.bitmap, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H)
+/** Detector overlays on the camera frame, plus where the trunk base lands on screen. */
+function drawOverlay(ctx: CanvasRenderingContext2D, f: TrackerFrame, model: CameraModel) {
+  const { crop, focalPx } = model
+  const { dpr, viewW, viewH } = session
+  if (f.pose) {
+    // Marker centre on screen: for checking that the trunk stays put.
+    const [x, y, z] = f.pose.t
+    const u = (x / z) * focalPx + f.bitmap.width / 2
+    const v = (y / z) * focalPx + f.bitmap.height / 2
+    stats.originPx = [((u - crop.x) * viewW) / crop.w, ((v - crop.y) * viewH) / crop.h]
+  }
+  const W = ctx.canvas.width
+  const H = ctx.canvas.height
   const sx = f.bitmap.width / f.detW
   const sy = f.bitmap.height / f.detH
   const kx = W / crop.w
@@ -315,48 +314,14 @@ function drawFrame(f: TrackerFrame, model: CameraModel) {
   }
 }
 
-/** The newest tracker frame not drawn yet (older ones are dropped). */
-let pending: TrackerFrame | null = null
-let model: CameraModel | null = null
-let shownPose: TrackedPose | null = null
-
-function onFrame(f: TrackerFrame) {
-  updateStats(f)
-  growth.onDetection(!!f.pose, performance.now())
-  pending?.bitmap.close()
-  pending = f
-}
-
-function draw(now: number) {
-  requestAnimationFrame(draw)
+function onUpdate(state: GrowthState, now: number) {
   renderTimes.push(now)
   renderTimes = renderTimes.filter((t) => now - t < 1000)
   stats.renderFps = renderTimes.length
-  if (!tracker) return
-  if (pending) {
-    if (!viewW) layout()
-    model = cameraModel(pending.bitmap.width, pending.bitmap.height, viewW, viewH, tracker.settings.fovDeg)
-    drawFrame(pending, model)
-    shownPose = pending.pose
-    if (shownPose) {
-      // Marker centre on screen: for checking that the trunk stays put.
-      const { crop, focalPx } = model
-      const [x, y, z] = shownPose.t
-      const u = (x / z) * focalPx + pending.bitmap.width / 2
-      const v = (y / z) * focalPx + pending.bitmap.height / 2
-      stats.originPx = [((u - crop.x) * viewW) / crop.w, ((v - crop.y) * viewH) / crop.h]
-    }
-    pending.bitmap.close()
-    pending = null
-  }
-  if (!model) return
-  const state = growth.update(now)
   stats.phase = state.phase
   stats.grow = state.grow
   stats.visibility = state.visibility
-  ar?.render(model, shownPose, state, checked('show-tree'))
 }
-requestAnimationFrame(draw)
 
 // ---- start ----------------------------------------------------------------------------------
 async function start(kind: 'camera' | 'synthetic') {
@@ -380,38 +345,20 @@ async function start(kind: 'camera' | 'synthetic') {
   stats.source = kind === 'camera' ? 'Camera' : 'Synthetic'
   $('start').hidden = true
   $('hud').hidden = false
-  layout()
-  try {
-    ar = await ARScene.create({
-      canvas: $<HTMLCanvasElement>('gl'),
-      markerSizeM: MARKER_M,
-      marginM: design.marginMm / 1000,
-      style: TREE_STYLE,
-      forceWebGL: params.has('webgl'),
-    })
-    ar.setTree(generateTree(seed, TREE_STYLE))
-    ar.debugEnabled = checked('show-debug')
-    layout()
-    // A portrait 720p frame stands in for the camera's until the first one arrives.
-    stats.prepareMs = Math.round(
-      await ar.prepare(cameraModel(720, 1280, viewW, viewH, Number(fovInput.value))),
-    )
-    stats.backend = ar.backend
-  } catch (err) {
-    stats.backend = `no 3D (${(err as Error).message})`
-  }
-  tracker = new Tracker(source, MARKER_M, onFrame, {
+  await session.start(source, {
     fovDeg: Number(fovInput.value),
     detectLongSide: Number(detSize.value),
+    filters: currentFilters(),
   })
-  applyFilters()
-  await tracker.start()
+  stats.prepareMs = session.prepareMs
+  stats.backend = session.scene?.backend ?? `no 3D (${session.sceneError?.message})`
+  if (session.scene) session.scene.debugEnabled = checked('show-debug')
 }
 
 $('use-camera').addEventListener('click', () => start('camera'))
 $('use-synthetic').addEventListener('click', () => start('synthetic'))
 window.addEventListener('pagehide', () => {
-  tracker?.stop()
+  session.stop()
   stopStream(stream)
 })
 if (params.get('autostart')) start(params.get('source') === 'synthetic' ? 'synthetic' : 'camera')

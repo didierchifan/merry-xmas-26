@@ -1,10 +1,12 @@
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import basicSsl from '@vitejs/plugin-basic-ssl'
 import * as prettier from 'prettier'
 import QRCode from 'qrcode'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
+import { parseCardsFile, type CardEntry } from './src/cards.ts'
+import { CARD_ID_SOURCE } from './src/route.ts'
 
 const TREE_STYLE_FILE = 'src/tree/tree-style.json'
 
@@ -58,7 +60,45 @@ function treeLabSave(): Plugin {
   }
 }
 
-/** Prints a QR code of the debug page's network URL, so a phone on the same Wi-Fi can open it. */
+/**
+ * Publishes each card's greeting as `/cards/<id>.json` (name and message only): emitted into the
+ * build, served from cards.json in dev. The page fetches only its own card, so one card's link
+ * doesn't carry every other name and message in its JavaScript.
+ */
+function cardsData(): Plugin {
+  const file = resolve(import.meta.dirname, 'cards.json')
+  const load = async () => parseCardsFile(JSON.parse(await readFile(file, 'utf8')))
+  const greeting = (card: CardEntry) =>
+    JSON.stringify({ name: card.name, ...(card.message ? { message: card.message } : {}) })
+  const path = new RegExp(`^/(${CARD_ID_SOURCE})\\.json$`)
+  return {
+    name: 'cards-data',
+    configureServer(server) {
+      server.middlewares.use('/cards', async (req, res, next) => {
+        const id = path.exec(req.url?.split('?')[0] ?? '')?.[1]
+        if (!id) return next()
+        try {
+          const card = (await load()).cards.find((c) => c.id === id)
+          res.statusCode = card ? 200 : 404
+          res.setHeader('content-type', 'application/json')
+          res.setHeader('cache-control', 'no-store')
+          res.end(card ? greeting(card) : '{}')
+        } catch (err) {
+          next(err)
+        }
+      })
+    },
+    async generateBundle() {
+      for (const card of (await load()).cards)
+        this.emitFile({ type: 'asset', fileName: `cards/${card.id}.json`, source: greeting(card) })
+    },
+  }
+}
+
+/**
+ * Prints a QR code of the first card's page on the network URL, so a phone on the same Wi-Fi can
+ * open it the way a printed card would, plus the debug page's address.
+ */
 function phoneQr(): Plugin {
   return {
     name: 'phone-qr',
@@ -68,10 +108,14 @@ function phoneQr(): Plugin {
         setTimeout(async () => {
           const base = server.resolvedUrls?.network[0]
           if (!base) return
-          const url = `${base}debug.html`
+          const cards = parseCardsFile(
+            JSON.parse(await readFile(resolve(import.meta.dirname, 'cards.json'), 'utf8')),
+          )
+          const url = `${base}c/${cards.cards[0].id}`
           const qr = await QRCode.toString(url, { type: 'terminal', small: true })
           server.config.logger.info(
-            `\n  Open ${url} on your phone (same Wi-Fi), then accept the certificate warning:\n${qr}`,
+            `\n  Open ${url} on your phone (same Wi-Fi), then accept the certificate warning:\n${qr}` +
+              `  Debug page: ${base}debug.html\n`,
           )
         }, 50)
       })
@@ -81,7 +125,8 @@ function phoneQr(): Plugin {
 
 export default defineConfig(({ mode }) => ({
   // `npm run dev:phone`: https on the local network (cameras need a secure page) + a QR code to open it.
-  plugins: mode === 'phone' ? [basicSsl(), phoneQr(), treeLabSave()] : [treeLabSave()],
+  plugins:
+    mode === 'phone' ? [basicSsl(), phoneQr(), treeLabSave(), cardsData()] : [treeLabSave(), cardsData()],
   server: mode === 'phone' ? { host: true } : {},
   build: {
     rolldownOptions: {

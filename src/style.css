@@ -3,15 +3,26 @@
   --bg: #0f1f17;
   --fg: #f3efe6;
   --muted: #a9b5ad;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
+  --gold: #f0c46a;
+  --gold-ink: #1d1606;
+  --line: rgb(240 196 106 / 0.45);
+  --scrim: rgb(9 18 13 / 0.8);
+  --alert: #ffb59f;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --serif: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
   background: var(--bg);
   color: var(--fg);
+}
+
+html.camera-open {
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #000;
 }
 
 * {
@@ -20,46 +31,365 @@
 
 body {
   margin: 0;
-  min-height: 100dvh;
-  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
-    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
 }
 
-h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  line-height: 1.2;
+[hidden] {
+  display: none !important;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+
+/* ---- landing --------------------------------------------------------------------------------- */
+
+.landing {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  max-width: 28rem;
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: max(40px, calc(env(safe-area-inset-top) + 20px)) max(24px, env(safe-area-inset-right))
+    max(24px, calc(env(safe-area-inset-bottom) + 12px)) max(24px, env(safe-area-inset-left));
+  animation: arrive 500ms var(--ease-out) both;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.landing h1,
+.message h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 600;
+  letter-spacing: -0.01em;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
-.muted {
-  margin: 0;
-  color: var(--muted);
+.landing h1 {
+  font-size: clamp(36px, 10.5vw, 46px);
+  line-height: 1.06;
 }
 
-.marker {
-  margin: 24px 0;
-  width: min(240px, 60vw);
-}
-
-.marker svg {
+.landing h1 span {
   display: block;
-  width: 100%;
-  height: auto;
 }
 
-.stats {
+.name {
+  color: var(--gold);
+}
+
+.lede {
+  margin: 12px 0 0;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+/* The card lying on a table: tilted back, with a soft shadow under it. */
+/* On tall screens the spare height is split above the card and above the button. */
+.card-art {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 4px 16px;
+  place-items: center;
+  height: 112px;
+  margin-top: auto;
+  perspective: 700px;
+}
+
+.card-art svg {
+  display: block;
+  width: min(62%, 220px);
+  height: auto;
+  transform: rotateX(54deg) rotateZ(-10deg);
+  filter: drop-shadow(0 22px 14px rgb(0 0 0 / 0.5));
+}
+
+.steps {
+  display: grid;
+  gap: 14px;
   margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 12px;
+  counter-increment: step;
+  text-wrap: pretty;
+}
+
+.steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-top: -1px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.stats dt {
-  color: var(--muted);
+.landing-actions {
+  display: grid;
+  gap: 12px;
+  margin-top: auto;
 }
 
-.stats dd {
+.problem {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid rgb(255 181 159 / 0.35);
+  border-radius: 14px;
+  background: rgb(255 181 159 / 0.08);
+  color: var(--alert);
+}
+
+.problem strong {
+  display: block;
+  font-size: 16px;
+  line-height: 20px;
+}
+
+.problem p {
+  margin: 4px 0 0;
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.button {
+  min-height: 54px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--gold);
+  color: var(--gold-ink);
+  font-size: 17px;
+  font-weight: 650;
+  transition:
+    transform 120ms var(--ease-out),
+    background-color 150ms var(--ease-out);
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.button:disabled {
+  background: color-mix(in oklch, var(--gold) 55%, var(--bg));
+  cursor: default;
+}
+
+.button:focus-visible,
+.ar-close:focus-visible,
+.again:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.note {
   margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* ---- camera screen --------------------------------------------------------------------------- */
+
+.ar {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.ar-stage,
+.ar-stage > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Shown until the first tracked frame is drawn over it, with the same centre crop. */
+.ar-stage video {
+  object-fit: cover;
+}
+
+.ar-close {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.45);
+  color: #fff;
+  transition: transform 120ms var(--ease-out);
+}
+
+.ar-close:active {
+  transform: scale(0.92);
+}
+
+.ar-bottom {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  display: grid;
+  justify-items: center;
+  align-items: end;
+  padding: 16px max(16px, env(safe-area-inset-right)) max(24px, calc(env(safe-area-inset-bottom) + 12px))
+    max(16px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+/* Hint and message share the spot; only one shows at a time. */
+.ar-bottom > * {
+  grid-area: 1 / 1;
+}
+
+.hint,
+.message {
+  border-radius: 18px;
+  background: var(--scrim);
+  text-align: center;
+}
+
+.hint {
+  max-width: 22rem;
+  padding: 12px 18px;
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+
+.hint[data-empty] {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.hint p {
+  margin: 0;
+}
+
+.hint-title {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.hint-detail {
+  margin-top: 4px !important;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.message {
+  width: min(100%, 26rem);
+  padding: 20px 22px 8px;
+  opacity: 0;
+  transform: translateY(16px);
+  visibility: hidden;
+  transition:
+    opacity 700ms var(--ease-out),
+    transform 700ms var(--ease-out),
+    visibility 0s linear 700ms;
+  pointer-events: auto;
+}
+
+.message.shown {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition:
+    opacity 700ms var(--ease-out),
+    transform 700ms var(--ease-out),
+    visibility 0s;
+}
+
+.message h2 {
+  font-size: 26px;
+  line-height: 1.15;
+}
+
+.message-text {
+  margin: 10px 0 4px;
+  font-size: 16px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.again {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .button:hover:not(:disabled) {
+    background: color-mix(in oklch, var(--gold) 88%, white);
+  }
+  .ar-close:hover {
+    background: rgb(0 0 0 / 0.6);
+  }
+  .again:hover {
+    color: var(--fg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing {
+    animation-name: fade;
+  }
+  .hint[data-empty],
+  .message {
+    transform: none;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
 }
