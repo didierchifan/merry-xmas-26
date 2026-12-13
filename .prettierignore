@@ -1,0 +1,5 @@
+dist
+coverage
+print
+package-lock.json
+marker/marker.svg

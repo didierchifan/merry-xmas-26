@@ -1,0 +1,278 @@
+/**
+ * The AR marker: parsing and checking the design file (marker/marker.json) and
+ * rendering it as SVG. Pure functions, shared by the app, the print scripts and tests.
+ *
+ * Layout, in cells: a white margin, a black border `borderCells` thick, then an
+ * N×N grid of bits. `sizeMm` is the outer edge of the black border.
+ */
+
+export interface MarkerDesign {
+  name: string
+  /** Edge of the black square (outer edge of the border), in mm. */
+  sizeMm: number
+  /** White quiet zone around the black square, in mm. */
+  marginMm: number
+  borderCells: number
+  /** Bits per side, excluding the border. */
+  n: number
+  /** Row-major N×N, 1 = black. */
+  bits: Uint8Array
+  /** Cells per side including the border. */
+  gridCells: number
+  cellMm: number
+  /** Printed footprint (black square + margin on both sides), in mm. */
+  footprintMm: number
+}
+
+export class MarkerDesignError extends Error {
+  readonly problems: string[]
+  constructor(problems: string[]) {
+    super(`Invalid marker design:\n  - ${problems.join('\n  - ')}`)
+    this.name = 'MarkerDesignError'
+    this.problems = problems
+  }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+const isPositive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
+
+/** Validate the shape of a design file. Throws MarkerDesignError listing every problem. */
+export function parseMarkerDesign(raw: unknown): MarkerDesign {
+  const problems: string[] = []
+  if (!isRecord(raw)) throw new MarkerDesignError(['design must be a JSON object'])
+
+  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : null
+  if (!name) problems.push('"name" must be a non-empty string')
+  if (!isPositive(raw.sizeMm)) problems.push('"sizeMm" must be a positive number')
+  if (typeof raw.marginMm !== 'number' || !(raw.marginMm >= 0))
+    problems.push('"marginMm" must be a number ≥ 0')
+  const borderCells = raw.borderCells
+  if (!Number.isInteger(borderCells) || (borderCells as number) < 1)
+    problems.push('"borderCells" must be an integer ≥ 1')
+
+  const rows = raw.bits
+  let n = 0
+  let bits = new Uint8Array(0)
+  if (!Array.isArray(rows) || rows.length === 0) {
+    problems.push('"bits" must be a non-empty array of strings')
+  } else {
+    n = rows.length
+    if (n < 3 || n > 10) problems.push(`"bits" must have 3–10 rows (has ${n})`)
+    bits = new Uint8Array(n * n)
+    rows.forEach((row, r) => {
+      if (typeof row !== 'string') {
+        problems.push(`bits row ${r} must be a string`)
+        return
+      }
+      if (row.length !== n) problems.push(`bits row ${r} has ${row.length} cells, expected ${n}`)
+      for (let c = 0; c < Math.min(row.length, n); c++) {
+        const ch = row[c]
+        if (ch === '#') bits[r * n + c] = 1
+        else if (ch !== '.') problems.push(`bits row ${r} col ${c}: "${ch}" (use "#" or ".")`)
+      }
+    })
+  }
+
+  if (problems.length) throw new MarkerDesignError(problems)
+
+  const sizeMm = raw.sizeMm as number
+  const gridCells = n + 2 * (borderCells as number)
+  return {
+    name: name as string,
+    sizeMm,
+    marginMm: raw.marginMm as number,
+    borderCells: borderCells as number,
+    n,
+    bits,
+    gridCells,
+    cellMm: sizeMm / gridCells,
+    footprintMm: sizeMm + 2 * (raw.marginMm as number),
+  }
+}
+
+/** Rotate an N×N bit grid 90° clockwise. */
+export function rotateBits(bits: Uint8Array, n: number): Uint8Array {
+  const out = new Uint8Array(n * n)
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) out[c * n + (n - 1 - r)] = bits[r * n + c]
+  return out
+}
+
+export function hamming(a: Uint8Array, b: Uint8Array): number {
+  let d = 0
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d++
+  return d
+}
+
+/** Size of the largest 4-connected same-colour region inside the bit grid. */
+function largestBlob(bits: Uint8Array, n: number): number {
+  const seen = new Uint8Array(n * n)
+  let largest = 0
+  for (let start = 0; start < n * n; start++) {
+    if (seen[start]) continue
+    seen[start] = 1
+    const stack = [start]
+    let size = 0
+    while (stack.length) {
+      const k = stack.pop() as number
+      size++
+      const r = Math.floor(k / n)
+      const c = k % n
+      const neighbours = [
+        [r - 1, c],
+        [r + 1, c],
+        [r, c - 1],
+        [r, c + 1],
+      ]
+      for (const [rr, cc] of neighbours) {
+        if (rr < 0 || cc < 0 || rr >= n || cc >= n) continue
+        const j = rr * n + cc
+        if (!seen[j] && bits[j] === bits[k]) {
+          seen[j] = 1
+          stack.push(j)
+        }
+      }
+    }
+    largest = Math.max(largest, size)
+  }
+  return largest
+}
+
+export interface MarkerIssue {
+  level: 'error' | 'warn'
+  message: string
+}
+
+export interface MarkerAnalysis {
+  blackBits: number
+  blackRatio: number
+  /** Minimum Hamming distance between the bits and their 90°, 180° and 270° rotations. */
+  rotationDistance: number
+  /** Bit errors the decoder can absorb and still know the orientation: ⌊(d − 1) / 2⌋. */
+  correctableBits: number
+  /** Adjacent bit pairs of different colour (higher = more detail to resolve). */
+  transitions: number
+  largestBlob: number
+  issues: MarkerIssue[]
+}
+
+/** Thresholds a design must meet. Errors fail `marker:check`; warnings are printed. */
+export const MARKER_RULES = {
+  minRotationDistance: 6,
+  goodRotationDistance: 12,
+  blackRatio: [0.3, 0.7] as const,
+  minMarginCells: 1,
+}
+
+export function analyzeMarker(design: MarkerDesign): MarkerAnalysis {
+  const { bits, n } = design
+  const issues: MarkerIssue[] = []
+
+  const blackBits = bits.reduce((s, v) => s + v, 0)
+  const blackRatio = blackBits / (n * n)
+
+  const r90 = rotateBits(bits, n)
+  const r180 = rotateBits(r90, n)
+  const r270 = rotateBits(r180, n)
+  const rotationDistance = Math.min(hamming(bits, r90), hamming(bits, r180), hamming(bits, r270))
+
+  let transitions = 0
+  for (let r = 0; r < n; r++)
+    for (let c = 0; c < n; c++) {
+      if (c + 1 < n && bits[r * n + c] !== bits[r * n + c + 1]) transitions++
+      if (r + 1 < n && bits[r * n + c] !== bits[(r + 1) * n + c]) transitions++
+    }
+
+  if (rotationDistance < MARKER_RULES.minRotationDistance)
+    issues.push({
+      level: 'error',
+      message: `rotations differ by only ${rotationDistance} bits (need ≥ ${MARKER_RULES.minRotationDistance}): the tracker could read the card upside down`,
+    })
+  else if (rotationDistance < MARKER_RULES.goodRotationDistance)
+    issues.push({
+      level: 'warn',
+      message: `rotations differ by ${rotationDistance} bits; ≥ ${MARKER_RULES.goodRotationDistance} tolerates glare and blur better`,
+    })
+
+  const [lo, hi] = MARKER_RULES.blackRatio
+  if (blackRatio < lo || blackRatio > hi)
+    issues.push({
+      level: 'warn',
+      message: `${Math.round(blackRatio * 100)}% of bits are black; ${lo * 100}–${hi * 100}% thresholds more reliably`,
+    })
+
+  const marginCells = design.marginMm / design.cellMm
+  if (marginCells < MARKER_RULES.minMarginCells - 1e-9)
+    issues.push({
+      level: 'error',
+      message: `white margin is ${design.marginMm} mm (${marginCells.toFixed(2)} cells); it must be ≥ 1 cell (${design.cellMm.toFixed(2)} mm) so the border is found against the artwork`,
+    })
+
+  return {
+    blackBits,
+    blackRatio,
+    rotationDistance,
+    correctableBits: Math.max(0, Math.floor((rotationDistance - 1) / 2)),
+    transitions,
+    largestBlob: largestBlob(bits, n),
+    issues,
+  }
+}
+
+/** 1 if the grid cell (including the border) is black. */
+function gridCellBlack(design: MarkerDesign, r: number, c: number): boolean {
+  const b = design.borderCells
+  if (r < b || c < b || r >= b + design.n || c >= b + design.n) return true
+  return design.bits[(r - b) * design.n + (c - b)] === 1
+}
+
+const fmt = (v: number): string => String(Math.round(v * 1000) / 1000)
+
+/**
+ * Path data for every black cell (border included), with the black square's top-left at (x, y),
+ * in mm. One path, so renderers don't draw hairline seams between neighbouring cells.
+ */
+export function markerPathData(design: MarkerDesign, x = 0, y = 0): string {
+  const s = design.cellMm
+  const parts: string[] = []
+  for (let r = 0; r < design.gridCells; r++) {
+    let c = 0
+    while (c < design.gridCells) {
+      if (!gridCellBlack(design, r, c)) {
+        c++
+        continue
+      }
+      const start = c
+      while (c < design.gridCells && gridCellBlack(design, r, c)) c++
+      parts.push(
+        `M${fmt(x + start * s)} ${fmt(y + r * s)}h${fmt((c - start) * s)}v${fmt(s)}h${fmt(-(c - start) * s)}z`,
+      )
+    }
+  }
+  return parts.join('')
+}
+
+/** The marker with its white margin, as an SVG group whose top-left corner (margin included) is at (x, y) mm. */
+export function markerSvgGroup(design: MarkerDesign, x = 0, y = 0): string {
+  const f = design.footprintMm
+  const m = design.marginMm
+  return (
+    `<g id="ar-marker" data-marker="${design.name}">` +
+    `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(f)}" height="${fmt(f)}" fill="#ffffff"/>` +
+    `<path d="${markerPathData(design, x + m, y + m)}" fill="#000000"/>` +
+    `</g>`
+  )
+}
+
+/** A standalone SVG document at true size (mm units). */
+export function renderMarkerSvg(design: MarkerDesign): string {
+  const f = fmt(design.footprintMm)
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${f}mm" height="${f}mm" viewBox="0 0 ${f} ${f}">`,
+    `<title>AR marker "${design.name}": ${fmt(design.sizeMm)} mm black square, ${fmt(design.marginMm)} mm white margin</title>`,
+    markerSvgGroup(design),
+    `</svg>`,
+    '',
+  ].join('\n')
+}
