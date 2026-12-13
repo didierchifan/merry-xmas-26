@@ -69,6 +69,27 @@ _Show candidate quads_ to see every shape the detector considered. The **Synthet
 (or `/debug.html?source=synthetic&autostart=1`) runs the whole pipeline on a rendered card with a
 known pose, and the panel then also shows the error against that pose. Use it for desktop testing.
 
+## The tree
+
+Each card grows its own fir tree, generated from the card's id: the same id always gives the same
+tree, and different ids give visibly different ones (height, number of whorls, width, droop,
+ornament palette, garland or not). How much trees may vary is set by the tree style.
+
+**Tree lab.** Run `npm run dev` and open `/debug.html?view=tree`.
+
+- Click the tree for a new one; drag to orbit and scroll to zoom. Type a card id in the seed field to
+  see that card's tree.
+- The knobs change the style live. Most are ranges: each tree picks its own value inside them.
+- **Save** writes the style to `src/tree/tree-style.json`, which the app uses, and keeps a list of
+  your saves in the browser so you can click back to one.
+- `?seed=<id>` opens a given card's tree; `?webgl=1` forces the WebGL 2 renderer that phones without
+  WebGPU use.
+
+The generator (`src/tree/generate.ts`) is a pure function of the seed and the style, tested for
+determinism and for staying under 15,000 instances. One `grow` value from 0 to 1 drives the whole
+growth in the shaders (`src/tree/treeView.ts`): trunk 0–20 %, branches 15–70 %, needles 25–80 %,
+ornaments and garland 60–90 %, star 90–100 %. Wind and twinkle run all the time.
+
 ## Deploy
 
 On Vercel, `vercel.json` rewrites `/c/:id` to `index.html`.

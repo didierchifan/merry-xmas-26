@@ -162,3 +162,148 @@ fieldset {
   margin: 0 0 6px;
   color: #a9b5ad;
 }
+
+a {
+  color: #f3efe6;
+}
+
+/* ---- tree lab ---------------------------------------------------------------------------- */
+
+.lab {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 320px;
+}
+
+.lab-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lab-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.lab-caption {
+  position: absolute;
+  left: 16px;
+  top: 14px;
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  color: #d6d6d6;
+  pointer-events: none;
+}
+
+.lab-caption strong {
+  font-size: 18px;
+  color: #f3efe6;
+}
+
+.lab-tip {
+  position: absolute;
+  left: 16px;
+  bottom: 12px;
+  margin: 0;
+  font-size: 12px;
+  color: #8d9a92;
+  pointer-events: none;
+}
+
+.lab-panel {
+  overflow-y: auto;
+  padding: 16px 16px 24px;
+  background: #0f1a14;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-panel h1 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.lab-panel input[type='text'] {
+  font: inherit;
+  font-size: 16px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #08100c;
+  color: inherit;
+}
+
+.lab-panel .row {
+  margin: 8px 0;
+}
+
+.lab-panel button {
+  min-height: 36px;
+  font-size: 13px;
+}
+
+.control.inline {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.control input[type='color'] {
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pair input[type='range'] {
+  width: 100%;
+  height: 24px;
+}
+
+.saved {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 10px;
+}
+
+.saved .hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.lab-panel button.chip {
+  min-height: 28px;
+  padding: 0 10px;
+  font-weight: 500;
+  font-size: 12px;
+  background: rgba(243, 239, 230, 0.1);
+  color: #f3efe6;
+}
+
+@media (max-width: 720px) {
+  .lab {
+    grid-template-columns: 1fr;
+    grid-template-rows: 60dvh 1fr;
+  }
+
+  .lab-panel {
+    border-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+}
