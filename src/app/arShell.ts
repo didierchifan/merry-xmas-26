@@ -1,5 +1,5 @@
 /**
- * The camera screen's elements: camera stage, close button, hint and the personal message.
+ * The camera screen's elements: camera stage, close button, hint and the "Tap to grow again" button.
  * No three.js here, so the screen can open (and ask for the camera) before the 3D code arrives.
  */
 import type { Greeting } from './greeting.ts'
@@ -43,15 +43,15 @@ export function createARShell(greeting: Greeting): ARShell {
         <p class="hint-detail"></p>
       </div>
       <div class="message" inert>
-        <h2><span class="hello"></span><span class="name"></span></h2>
-        <p class="message-text"></p>
+        <h2 class="sr-only message-title"></h2>
+        <p class="sr-only message-text"></p>
         <button type="button" class="again">${AGAIN_ICON}<span>Tap to grow again</span></button>
       </div>
     </div>`
   const q = <T extends Element>(sel: string) => el.querySelector(sel) as T
+  // The tree writes the greeting in 3D, which a screen reader can't read: it gets these words.
   const setGreeting = (g: Greeting) => {
-    q('.hello').textContent = g.name ? 'Merry Christmas, ' : 'Merry Christmas'
-    q('.name').textContent = g.name ?? ''
+    q('.message-title').textContent = g.title
     q('.message-text').textContent = g.message
   }
   setGreeting(greeting)

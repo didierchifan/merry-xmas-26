@@ -22,7 +22,7 @@ Requires Node ≥ 22.18. Scripts are plain `.ts` files that Node runs with its b
 ## Printing
 
 1. In `cards.json`, set `baseUrl` to where the app is deployed and add one entry per card (`id`,
-   `name` and an optional `message`). A card's `id` is its number, `"01"` to `"30"`: the number
+   `name` and an optional `message`). A card's `id` is its number, `"01"` to `"39"`: the number
    printed on its front and the number of its marker. Each QR code opens `<baseUrl>/c/<id>`, which
    greets the person by name and shows their message once the tree has grown.
 2. Put the artwork in `art/` (see [art/README.md](art/README.md)). Placeholders are used until then.
@@ -43,16 +43,16 @@ exactly 36 mm. Each home sheet has a 100 mm bar you can check with a ruler.
 
 `npm run designs` writes the final card design, one card face per page with no bleed:
 
-- `print/designs-final.pdf`, **the fronts**: 30 cards numbered 01–30, all in the portrait layout
-  below on design 21's gradient (Aura's "Refract"). `FINAL_GRADIENT` and `FINAL_CARDS` in
-  `scripts/designs.ts` set the gradient and the number of cards.
+- `print/designs-final.pdf`, **the fronts**: one per card in `cards.json` (39, numbered 01–39),
+  all in the portrait layout below on design 21's gradient (Aura's "Refract"). `FINAL_GRADIENT` in
+  `scripts/designs.ts` sets the gradient.
 - `print/designs-final-back.pdf`, **the back**, the same for every card: the same gradient with a
   white plate centred on the card, for a sticker with the card's AR marker. The plate is the
   markers' footprint from `marker/marker.json` (the 36 mm black square plus its 4.5 mm white margin,
   so 45 mm square), which gives the tracker its white margin even though the sticker is only the
   black square and a thin white edge.
-- `print/markers-a4.pdf`, **the marker stickers**: all 30 markers at true size on one A4 page, each
-  with its card number in a circle (like the number on the front) and the name from `cards.json`
+- `print/markers-a4.pdf`, **the marker stickers**: every marker at true size, 30 to an A4 page (so
+  30 on the first page and 9 on the second), each with its card number in a circle (like the number on the front) and the name from `cards.json`
   above it, and grey lines to cut along. Cut out one at a time and stick it in the middle of the
   white plate on the back of the card with the same number. Which way round doesn't matter.
 
@@ -87,7 +87,7 @@ Each design has a different [Aura](https://auragradients.vercel.app) gradient. E
 
 `marker/marker.json` holds one marker per card, in card order: the first is card 01's. Each is a
 6×6 bit grid (`#` black, `.` white) inside a 1-cell black border, 36 mm across, with a 4.5 mm
-white margin (one cell). They share that layout and differ only in their bits. 36 mm (rather than 40) lets all 30 stickers fit on one A4 page.
+white margin (one cell). They share that layout and differ only in their bits. 36 mm (rather than 40) fits 30 stickers on an A4 page.
 
 `marker:check` refuses markers the tracker could misread, and writes each one at true size to
 `marker/markers/<NN>.svg`, plus card 01's as `marker/marker.svg` for testing on a screen. It

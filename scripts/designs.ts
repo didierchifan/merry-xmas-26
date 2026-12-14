@@ -1,13 +1,13 @@
 /**
  * npm run designs
  * Writes card fronts, one per page at card size, with "Merry Christmas!" in Henny Penny, the card's
- * number (01–30, in a circle, JetBrains Mono) and the QR code:
- *   print/designs-final.pdf      the final fronts: 30 cards in the portrait layout, all on the
- *                                FINAL_GRADIENT
+ * number (01, 02…, in a circle, JetBrains Mono) and the QR code:
+ *   print/designs-final.pdf      the final fronts: one per card in cards.json, in the portrait
+ *                                layout, all on the FINAL_GRADIENT
  *   print/designs-final-back.pdf the back, the same for every card: the FINAL_GRADIENT with a white
  *                                plate centred on it, the size of the marker's footprint, for the
  *                                marker sticker
- *   print/markers-a4.pdf         the marker stickers, one per card, on an A4 page: each with its
+ *   print/markers-a4.pdf         the marker stickers, one per card, 30 to an A4 page: each with its
  *                                card number and name, to cut out and stick on the plate
  * and the 30 designs they were chosen from, each on a different Aura gradient:
  *   print/designs-landscape.pdf  85.6 × 54 mm: the four steps bottom left with the number above
@@ -57,9 +57,11 @@ const STEPS = ['Scan QR', 'Give camera permission', 'Flip the card', 'Point the 
 /** Printed in a small circle: 01, 02… in page order; also the card's marker number (and id). */
 const cardNumber = markerNumber
 
-/** The final fronts: this many cards, all in the portrait layout on this gradient (design 21). */
+/**
+ * The final fronts, one per card in cards.json, all in the portrait layout on this gradient
+ * (design 21).
+ */
 const FINAL_GRADIENT = 'prism-refract'
-const FINAL_CARDS = 30
 
 /**
  * One design per gradient, in this order. Text is white unless `headlineInk` says otherwise, for a
@@ -152,12 +154,15 @@ const finalDesign =
   fail(`designs: FINAL_GRADIENT "${FINAL_GRADIENT}" is not in DESIGNS`)
 
 let baseUrl: string
-/** Names by card number ("01" → "Bog"), for the marker sheet. */
+/** Names by card number ("01" → "Deli"), for the marker sheet. */
 let names: Map<string, string>
+/** How many final fronts to print, numbered 01, 02…: one per card. */
+let finalCards: number
 try {
   const cardsFile = parseCardsFile(JSON.parse(readFileSync(join(root, 'cards.json'), 'utf8')))
   baseUrl = cardsFile.baseUrl
   names = new Map(cardsFile.cards.map((c) => [c.id, c.name]))
+  finalCards = cardsFile.cards.length
 } catch (err) {
   if (err instanceof CardsFileError) fail(`cards.json\n  - ${err.problems.join('\n  - ')}`)
   fail(`Could not read cards.json: ${(err as Error).message}`)
@@ -288,7 +293,7 @@ const outputs: Output[] = [
     file: 'designs-final.pdf',
     title: 'card fronts',
     variant: variant('portrait'),
-    cards: Array.from({ length: FINAL_CARDS }, () => finalDesign),
+    cards: Array.from({ length: finalCards }, () => finalDesign),
   },
   {
     file: 'designs-landscape.pdf',
@@ -459,13 +464,16 @@ try {
         `markers-a4.pdf: no card in cards.json has the id ${unnamed.join(', ')}; those markers have no name`,
       )
     const html = join(work, 'markers-a4.html')
-    writeFileSync(html, sheetHtml('Merry Christmas AR: card markers', fonts.css, sheet.svg))
+    writeFileSync(html, sheetHtml('Merry Christmas AR: card markers', fonts.css, sheet.pages))
     await page.goto(pathToFileURL(html).href)
     await page.evaluate('document.fonts.ready.then(() => true)')
-    const outPath = await savePdf('markers-a4.pdf', A4_MM.w, A4_MM.h, 1)
+    const outPath = await savePdf('markers-a4.pdf', A4_MM.w, A4_MM.h, sheet.pages.length)
+    const perPage = sheet.pages.map((_, p) =>
+      Math.min(sheet.perPage, markers.markers.length - p * sheet.perPage),
+    )
     console.log(
-      `${rel(outPath)}: ${markers.markers.length} markers on A4, ${markers.sizeMm} mm black squares ` +
-        `with a ${sheet.edgeMm.toFixed(1)} mm white edge inside the cut lines, ${mb(outPath)}`,
+      `${rel(outPath)}: ${markers.markers.length} markers on ${sheet.pages.length} A4 page${sheet.pages.length === 1 ? '' : 's'} (${perPage.join(' + ')}), ` +
+        `${markers.sizeMm} mm black squares with a ${sheet.edgeMm.toFixed(1)} mm white edge inside the cut lines, ${mb(outPath)}`,
     )
   }
   console.log(

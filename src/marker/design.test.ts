@@ -67,7 +67,7 @@ describe('the committed markers', () => {
   it('has one for every card, none mistakable for another', () => {
     const set = committed()
     const a = analyzeMarkerSet(set)
-    expect(set.markers.length).toBe(30)
+    expect(set.markers.length).toBe(39)
     expect(a.issues.filter((i) => i.level === 'error')).toEqual([])
     expect(a.setDistance).toBeGreaterThanOrEqual(14)
     for (const m of a.markers) expect(m.rotationDistance).toBeGreaterThanOrEqual(14)
