@@ -12,8 +12,10 @@
  *   ├── light      a "room light" above the table, so shading doesn't follow the phone
  *   ├── debug      axes + squares (optional)
  *   └── treeRoot   rotation.x = π/2 (tree +Y = marker normal), at TREE_ORIGIN_MM, scale = height
- *       ├── tree   TreeView
- *       └── snow   instanced sprites falling in a cylinder above the card
+ *       ├── tree      TreeView
+ *       ├── snow      instanced sprites falling in a cylinder above the card
+ *       └── greeting  "Merry Christmas" and the name in 3D letters at the tree's foot, facing the
+ *                     phone (greetingText.ts)
  *
  * The canvas is transparent; the page draws the camera frame underneath, from the same tracker
  * frame the pose came from. The output alpha is set so glow and bloom lighten the camera image
@@ -50,6 +52,7 @@ import type { TreeData } from '../tree/generate.ts'
 import type { TreeStyle } from '../tree/style.ts'
 import { PHASES } from '../tree/timeline.ts'
 import { TreeView } from '../tree/treeView.ts'
+import { GreetingText } from './greetingText.ts'
 import type { GrowthState } from './growth.ts'
 import type { Quality } from './quality.ts'
 
@@ -87,7 +90,10 @@ export class ARScene {
   readonly debug = new THREE.Group()
   readonly treeRoot = new THREE.Group()
   readonly snow: THREE.Sprite
+  readonly greeting: GreetingText
   private readonly shadow: THREE.Mesh
+  /** The camera's position in the tree's frame, for turning the greeting towards it. */
+  private readonly cameraInTree = new THREE.Vector3()
 
   private readonly renderer: THREE.WebGPURenderer
   private readonly scene = new THREE.Scene()
@@ -208,6 +214,12 @@ export class ARScene {
     this.snow.renderOrder = 3
     this.treeRoot.add(this.snow)
 
+    // ---- greeting: 3D letters at the foot of the tree ---------------------------------------------
+    const reducedMotion =
+      typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    this.greeting = new GreetingText(reducedMotion)
+    this.treeRoot.add(this.greeting.group)
+
     // ---- debug helpers ----------------------------------------------------------------------------
     const axes = new THREE.AxesHelper(0.03)
     axes.renderOrder = 11
@@ -257,6 +269,7 @@ export class ARScene {
   setTree(data: TreeData) {
     this.tree.setTree(data)
     this.treeRoot.scale.setScalar(data.heightM)
+    this.greeting.setCrownRadius(data.summary.crownWidth)
     // Shadow a little wider than the crown.
     this.shadow.scale.setScalar(2.4 * data.summary.crownWidth * data.heightM)
   }
@@ -280,16 +293,24 @@ export class ARScene {
     this.tree.uniforms.fade.value = 0
     this.u.grow.value = 0.1
     this.u.visibility.value = 0
+    this.greeting.showAll()
     this.pipeline.render()
     await new Promise(requestAnimationFrame)
     anchor.visible = false
+    this.greeting.reset()
     this.pipeline.render()
     this.drewEmpty = true
     return performance.now() - t0
   }
 
+  /** The name under "Merry Christmas" in 3D, or null for just "Merry Christmas". */
+  setGreetingName(name: string | null) {
+    this.greeting.setName(name)
+  }
+
   /** Forget the last pose and clear the canvas, for when tracking stops. */
   reset() {
+    this.greeting.reset()
     this.hasPose = false
     this.anchor.visible = false
     this.pipeline.render()
@@ -350,7 +371,13 @@ export class ARScene {
     this.treeRoot.visible = treeShown
     this.debug.visible = this.debugEnabled && pose !== null
     anchor.visible = this.hasPose && (treeShown || this.debug.visible)
-    if (anchor.visible) this.tree.update(camera)
+    if (anchor.visible) {
+      this.tree.update(camera)
+      // The camera sits at the origin of the camera frame the pose is in.
+      this.treeRoot.updateWorldMatrix(true, false)
+      this.treeRoot.worldToLocal(this.cameraInTree.set(0, 0, 0))
+    }
+    this.greeting.update(performance.now(), growth, this.cameraInTree)
     // Nothing to draw (still looking for the card): clear once, then skip the passes entirely.
     if (!anchor.visible && this.drewEmpty) return
     this.drewEmpty = !anchor.visible

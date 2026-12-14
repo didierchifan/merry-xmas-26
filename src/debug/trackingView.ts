@@ -9,7 +9,8 @@
 import rawDesign from '../../marker/marker.json'
 import type { GrowthState } from '../ar/growth.ts'
 import { ARSession } from '../ar/session.ts'
-import { parseMarkerDesign } from '../marker/design.ts'
+import { fetchCard } from '../app/greeting.ts'
+import { markerNumber, parseMarkerSet } from '../marker/design.ts'
 import { CameraError, openCamera, stopStream } from '../tracking/camera.ts'
 import { FOV_RANGE_DEG, loadFov, saveFov, type CameraModel } from '../tracking/fov.ts'
 import { rotationAngle, type Vec3 } from '../tracking/math.ts'
@@ -18,7 +19,8 @@ import { SyntheticSource, VideoSource, type FrameSource } from '../tracking/sour
 import type { TrackerFrame } from '../tracking/tracker.ts'
 import { SAVED_PREVIEW_SEED, TREE_STYLE } from '../tree/style.ts'
 
-const design = parseMarkerDesign(rawDesign)
+/** The synthetic source draws card 01's marker; they all share one size. */
+const design = parseMarkerSet(rawDesign).markers[0]
 const MARKER_M = design.sizeMm / 1000
 const params = new URLSearchParams(location.search)
 const debugOn = params.has('debug')
@@ -104,7 +106,14 @@ const session = new ARSession({
   onFrame: updateStats,
   onDrawFrame: drawOverlay,
   onUpdate,
+  // The 3D greeting shows the name of the card in view (from cards.json), or ?name=… if given.
+  onIdentify: async (index) => {
+    if (params.has('name')) return
+    const card = await fetchCard(markerNumber(index))
+    if (card) session.setGreetingName(card.name)
+  },
 })
+session.setGreetingName(params.get('name'))
 
 // ---- controls -------------------------------------------------------------------------------
 const fovInput = $<HTMLInputElement>('fov')
@@ -183,6 +192,8 @@ const stats = {
   truthErrDeg: NaN,
   frames: 0,
   detections: 0,
+  /** Card number of the marker in view, e.g. "07". */
+  card: '',
   phase: 'searching' as GrowthState['phase'],
   grow: 0,
   visibility: 0,
@@ -211,6 +222,8 @@ function updateStats(f: TrackerFrame) {
     const { R, t } = f.pose
     const n: Vec3 = [R[2], R[5], R[8]]
     stats.bitErrors = f.detection?.marker?.bitErrors ?? 0
+    const index = f.detection?.marker?.markerIndex
+    stats.card = index === undefined ? '' : markerNumber(index)
     stats.distanceCm = Math.hypot(...t) * 100
     stats.tiltDeg = (Math.acos(Math.min(1, -n[2])) * 180) / Math.PI
     recent.push({ time: f.time, n, t })
@@ -266,7 +279,7 @@ function renderStats() {
     `Tracking ${stats.trackHz} Hz · worker ${fmt(stats.workerMs)} ms · drawing ${stats.renderFps} fps (${fmt(stats.frameMs)} ms/frame) · shaders ${stats.prepareMs} ms`,
     `Quality ${stats.quality}${stats.quality === 'low' ? ' (pixel ratio 1, half snow, no bloom)' : ''} · detection ${stats.detectLongSide} px${detSizeManual ? ' (manual)' : ' (auto)'}`,
     stats.detected
-      ? `Found · ${stats.bitErrors} bit errors · jitter (last 1 s) ${fmt(stats.jitterDeg, 2)}° / ${fmt(stats.jitterMm, 2)} mm`
+      ? `Found card ${stats.card} · ${stats.bitErrors} bit errors · jitter (last 1 s) ${fmt(stats.jitterDeg, 2)}° / ${fmt(stats.jitterMm, 2)} mm`
       : 'Not found',
     `Tree: ${stats.phase} · grow ${Math.round(stats.grow * 100)}% · shown ${Math.round(stats.visibility * 100)}%`,
   ]

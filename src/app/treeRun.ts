@@ -1,17 +1,23 @@
 /**
  * The tree on the camera screen: runs the AR session on the shell's <video>, and turns the growth
  * state into hints and the personal message. Loaded on demand: it pulls in three.js.
+ *
+ * Whose card it is comes from the link (/c/<id>) or, when the link doesn't name one, from the marker
+ * on the back: each card has its own, numbered like the card (marker 01 is card "01" in cards.json).
+ * The name then goes into the 3D greeting above the tree and into the message under it.
  */
 import rawDesign from '../../marker/marker.json'
 import type { GrowthPhase, GrowthState } from '../ar/growth.ts'
 import { ARSession } from '../ar/session.ts'
-import { parseMarkerDesign } from '../marker/design.ts'
+import { markerNumber, parseMarkerSet } from '../marker/design.ts'
 import { VideoSource } from '../tracking/sources.ts'
 import { TREE_STYLE } from '../tree/style.ts'
 import type { ARShell } from './arShell.ts'
+import { fetchCard, greetingFor, type Greeting } from './greeting.ts'
 import { hintFor } from './hints.ts'
 
-const design = parseMarkerDesign(rawDesign)
+/** Every card's marker has the same size, so one set of numbers places the tree on any card. */
+const design = parseMarkerSet(rawDesign)
 /** Pause after the star lands before the message comes in. */
 const MESSAGE_DELAY_MS = 600
 
@@ -31,7 +37,8 @@ export class TreeRun {
   private hadTree = false
   private grownAt: number | null = null
 
-  constructor(shell: ARShell, seed: string) {
+  /** `greeting` is the page's: when the link already named the card, the marker doesn't change it. */
+  constructor(shell: ARShell, seed: string, greeting: Greeting) {
     this.shell = shell
     this.session = new ARSession({
       stage: shell.stage,
@@ -42,7 +49,21 @@ export class TreeRun {
       seed,
       style: TREE_STYLE,
       onUpdate: (state, now) => this.update(state, now),
+      onIdentify: (index) => {
+        if (greeting.name === null) void this.greetCard(index)
+      },
     })
+    this.session.setGreetingName(greeting.name)
+  }
+
+  /** Loads the greeting of the card whose marker is in view, and shows its name. */
+  private async greetCard(markerIndex: number): Promise<void> {
+    const card = await fetchCard(markerNumber(markerIndex))
+    if (!card) return
+    const greeting = greetingFor(card)
+    document.title = greeting.title
+    this.shell.setGreeting(greeting)
+    this.session.setGreetingName(greeting.name)
   }
 
   /**

@@ -15,11 +15,11 @@ import type { TreeRun } from './app/treeRun.ts'
 import { cardIdFromPath } from './route.ts'
 import { CameraError, openCamera, stopStream } from './tracking/camera.ts'
 
-const id = cardIdFromPath(location.pathname)
+const id = cardIdFromPath(location.pathname, import.meta.env.BASE_URL)
 const seed = id ?? DEFAULT_SEED
 const platform = platformOf(navigator.userAgent, navigator.maxTouchPoints)
 const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-const LANDING_THEME = themeColor?.content ?? '#0f1f17'
+const LANDING_THEME = themeColor?.content ?? '#100e0b'
 /** Let the greeting finish arriving before the shader compile takes the main thread. */
 const WARM_UP_AFTER_MS = 600
 
@@ -86,7 +86,7 @@ async function main() {
     problem = problemCopy(kind, platform)
     landing.showProblem(problem)
     landing.setBusy(false)
-    landing.button.focus({ preventScroll: true })
+    landing.focus()
   }
 
   async function start() {
@@ -114,7 +114,7 @@ async function main() {
       return
     }
     if (mine !== attempt) return
-    run ??= new mod.TreeRun(shell, seed)
+    run ??= new mod.TreeRun(shell, seed, greeting)
     try {
       await run.start()
     } catch (err) {
@@ -133,7 +133,7 @@ async function main() {
     stopCamera()
     showCamera(false)
     landing.setBusy(false)
-    landing.button.focus({ preventScroll: true })
+    landing.focus()
   }
 
   // Once it's here, build the scene and compile its shaders while the greeting is being read, so
@@ -143,7 +143,7 @@ async function main() {
     .then(async (mod) => {
       const wait = WARM_UP_AFTER_MS - (performance.now() - shownAt)
       if (wait > 0) await new Promise((r) => setTimeout(r, wait))
-      run ??= new mod.TreeRun(shell, seed)
+      run ??= new mod.TreeRun(shell, seed, greeting)
       await run.warmUp()
       performance.mark('tree-ready')
     })

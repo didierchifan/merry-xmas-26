@@ -7,7 +7,8 @@
  *  4. Sub-pixel refinement: each edge is re-measured at many points along its normal (gradient peak,
  *     parabola fit), a line is fitted, and the corners become the intersections of adjacent lines.
  *  5. Decode: sample the cell grid through the quad's homography, threshold halfway between the
- *     black border and the white margin, and compare the bits with all four rotations of the design.
+ *     black border and the white margin, and compare the bits with all four rotations of every
+ *     marker (one per card): the closest says which card it is and which way up.
  *
  * Output corners are in the printed order TL, TR, BR, BL, in continuous image coordinates (see image.ts).
  */
@@ -26,6 +27,8 @@ export interface DetectorOptions {
   maxBitErrors: number
   /** Sub-pixel corner refinement. */
   refine: boolean
+  /** Accept only this marker (an index into the detector's markers), or any of them when null. */
+  onlyMarker: number | null
 }
 
 export const DEFAULT_DETECTOR_OPTIONS: DetectorOptions = {
@@ -34,6 +37,7 @@ export const DEFAULT_DETECTOR_OPTIONS: DetectorOptions = {
   minSidePx: 14,
   maxBitErrors: 3,
   refine: true,
+  onlyMarker: null,
 }
 
 export interface MarkerDetection {
@@ -41,6 +45,8 @@ export interface MarkerDetection {
   corners: number[]
   /** Corners before sub-pixel refinement, same order. */
   coarse: number[]
+  /** Which marker: an index into the detector's markers (0 = card 01). */
+  markerIndex: number
   bitErrors: number
   /** Gray-level difference between the white margin and the black border. */
   contrast: number
@@ -74,15 +80,25 @@ export interface Detector {
   detect(img: GrayImage, options?: Partial<DetectorOptions>): DetectionOutput
 }
 
-export function createDetector(design: MarkerDesign): Detector {
+/** Finds any of `markers` (which share one layout: size, border and bits per side). */
+export function createDetector(markers: MarkerDesign | readonly MarkerDesign[]): Detector {
+  const list = Array.isArray(markers) ? markers : [markers as MarkerDesign]
+  if (!list.length) throw new Error('createDetector needs at least one marker')
+  const design = list[0]
   let capacity = 0
   let integral = new Uint32Array(0)
   let dark = new Uint8Array(0)
   let labels = new Int32Array(0)
   let stack = new Int32Array(0)
 
-  const rotations = [design.bits]
-  for (let r = 1; r < 4; r++) rotations.push(rotateBits(rotations[r - 1], design.n))
+  /** rotations[m][r]: marker m turned r quarter-turns clockwise. */
+  const rotations = list.map((m) => {
+    if (m.n !== design.n || m.borderCells !== design.borderCells)
+      throw new Error('createDetector: every marker needs the same layout')
+    const r = [m.bits]
+    for (let k = 1; k < 4; k++) r.push(rotateBits(r[k - 1], m.n))
+    return r
+  })
 
   function ensure(w: number, h: number) {
     const n = w * h
@@ -380,12 +396,13 @@ export function createDetector(design: MarkerDesign): Detector {
 
   interface Decoded {
     corners: number[]
+    markerIndex: number
     bitErrors: number
     contrast: number
   }
 
   /** Read the marker inside a clockwise quad; returns the corners in printed order. */
-  function decode(img: GrayImage, q: number[]): Decoded | null {
+  function decode(img: GrayImage, q: number[], only: number | null): Decoded | null {
     const G = design.gridCells
     const B = design.borderCells
     const n = design.n
@@ -441,19 +458,25 @@ export function createDetector(design: MarkerDesign): Detector {
     const bits = new Uint8Array(n * n)
     for (let r = 0; r < n; r++)
       for (let c = 0; c < n; c++) bits[r * n + c] = values[(r + B) * G + c + B] < thr ? 1 : 0
+    let bestM = -1
     let bestR = 0
     let bestD = Infinity
-    for (let r = 0; r < 4; r++) {
-      const d = hamming(bits, rotations[r])
-      if (d < bestD) {
-        bestD = d
-        bestR = r
+    for (let m = 0; m < rotations.length; m++) {
+      if (only !== null && m !== only) continue
+      for (let r = 0; r < 4; r++) {
+        const d = hamming(bits, rotations[m][r])
+        if (d < bestD) {
+          bestD = d
+          bestR = r
+          bestM = m
+        }
       }
     }
+    if (bestM < 0) return null
     // The design rotated r quarter-turns clockwise matches: its top-left corner is quad corner r.
     const corners: number[] = []
     for (let k = 0; k < 4; k++) corners.push(q[((bestR + k) % 4) * 2], q[((bestR + k) % 4) * 2 + 1])
-    return { corners, bitErrors: bestD, contrast }
+    return { corners, markerIndex: bestM, bitErrors: bestD, contrast }
   }
 
   function detect(img: GrayImage, partial?: Partial<DetectorOptions>): DetectionOutput {
@@ -475,12 +498,13 @@ export function createDetector(design: MarkerDesign): Detector {
     let best: MarkerDetection | null = null
     let bestArea = 0
     for (const q of quads) {
-      const coarse = decode(img, q)
+      const coarse = decode(img, q, o.onlyMarker)
       if (!coarse || coarse.bitErrors > o.maxBitErrors) continue
       let result: MarkerDetection = { ...coarse, coarse: coarse.corners, refined: false }
       if (o.refine) {
         const fine = refine(img, q)
-        const again = fine && decode(img, fine)
+        // Re-read the same marker through the refined corners.
+        const again = fine && decode(img, fine, coarse.markerIndex)
         if (again && again.bitErrors <= coarse.bitErrors)
           result = { ...again, coarse: coarse.corners, refined: true }
       }

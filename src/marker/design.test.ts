@@ -1,12 +1,17 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { parseCardsFile } from '../cards.ts'
 import {
   analyzeMarker,
+  analyzeMarkerSet,
+  cardMarkerIndex,
   hamming,
+  markerNumber,
   markerPathData,
   MarkerDesignError,
   parseMarkerDesign,
+  parseMarkerSet,
   renderMarkerSvg,
   rotateBits,
 } from './design.ts'
@@ -55,15 +60,75 @@ describe('rotateBits', () => {
   })
 })
 
-describe('analyzeMarker', () => {
-  it('passes the committed design with the maximum rotation gap for 6×6', () => {
-    const raw = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../marker/marker.json'), 'utf8'))
-    const a = analyzeMarker(parseMarkerDesign(raw))
+const committed = () =>
+  parseMarkerSet(JSON.parse(readFileSync(resolve(import.meta.dirname, '../../marker/marker.json'), 'utf8')))
+
+describe('the committed markers', () => {
+  it('has one for every card, none mistakable for another', () => {
+    const set = committed()
+    const a = analyzeMarkerSet(set)
+    expect(set.markers.length).toBe(30)
     expect(a.issues.filter((i) => i.level === 'error')).toEqual([])
-    expect(a.rotationDistance).toBe(24)
-    expect(a.blackRatio).toBe(0.5)
+    expect(a.setDistance).toBeGreaterThanOrEqual(14)
+    for (const m of a.markers) expect(m.rotationDistance).toBeGreaterThanOrEqual(14)
   })
 
+  it('keeps card 01 on the first marker, the one tested on screens so far', () => {
+    const first = analyzeMarker(committed().markers[0])
+    expect(first.rotationDistance).toBe(24)
+    expect(first.blackRatio).toBe(0.5)
+  })
+
+  it('has a marker for every card in cards.json, numbered by its id', () => {
+    const set = committed()
+    const cards = parseCardsFile(
+      JSON.parse(readFileSync(resolve(import.meta.dirname, '../../cards.json'), 'utf8')),
+    ).cards
+    for (const card of cards) {
+      const index = cardMarkerIndex(card.id, set.markers.length)
+      expect(index, `card "${card.id}"`).not.toBeNull()
+      expect(markerNumber(index!)).toBe(card.id)
+    }
+  })
+})
+
+describe('parseMarkerSet', () => {
+  const set = { name: 'fir', sizeMm: 36, marginMm: 4.5, borderCells: 1, markers: [base.bits, base.bits] }
+
+  it('names the markers by card number and shares the layout', () => {
+    const s = parseMarkerSet(set)
+    expect(s.markers.map((m) => m.name)).toEqual(['fir-01', 'fir-02'])
+    expect(s.footprintMm).toBe(45)
+  })
+
+  it('says which marker is malformed', () => {
+    expect(() => parseMarkerSet({ ...set, markers: [base.bits, ['#.']] })).toThrow(/marker 02/)
+  })
+
+  it('rejects two markers that are the same card turned round', () => {
+    const turned = rotateBits(parseMarkerDesign(base).bits, 6)
+    const rows = Array.from({ length: 6 }, (_, r) =>
+      [...turned.slice(r * 6, r * 6 + 6)].map((b) => (b ? '#' : '.')).join(''),
+    )
+    const a = analyzeMarkerSet(parseMarkerSet({ ...set, markers: [base.bits, rows] }))
+    expect(a.setDistance).toBe(0)
+    expect(a.issues.some((i) => i.level === 'error' && /mistake one card/.test(i.message))).toBe(true)
+  })
+})
+
+describe('card numbers', () => {
+  it('maps ids to markers and back', () => {
+    expect(markerNumber(0)).toBe('01')
+    expect(markerNumber(29)).toBe('30')
+    expect(cardMarkerIndex('07', 30)).toBe(6)
+    expect(cardMarkerIndex('7', 30)).toBeNull()
+    expect(cardMarkerIndex('31', 30)).toBeNull()
+    expect(cardMarkerIndex('00', 30)).toBeNull()
+    expect(cardMarkerIndex('alex', 30)).toBeNull()
+  })
+})
+
+describe('analyzeMarker', () => {
   it('rejects a rotation-symmetric pattern', () => {
     const a = analyzeMarker(parseMarkerDesign({ ...base, bits: ['#.#', '.#.', '#.#'] }))
     expect(a.rotationDistance).toBe(0)

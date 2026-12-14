@@ -1,0 +1,6 @@
+/*
+ * The slide's Tailwind (tailwind.config.js), in its own chunk with the slide. Preflight is off, so
+ * `base` is only the --tw-* defaults its utilities read; the utilities apply inside .slide-to-start.
+ */
+@tailwind base;
+@tailwind utilities;

@@ -21,6 +21,8 @@ export interface ARShell {
   close: HTMLButtonElement
   setHint(hint: Hint | null): void
   showMessage(shown: boolean): void
+  /** The message's greeting, once the card has said whose it is. */
+  setGreeting(greeting: Greeting): void
 }
 
 export function createARShell(greeting: Greeting): ARShell {
@@ -47,9 +49,12 @@ export function createARShell(greeting: Greeting): ARShell {
       </div>
     </div>`
   const q = <T extends Element>(sel: string) => el.querySelector(sel) as T
-  q('.hello').textContent = greeting.name ? 'Merry Christmas, ' : 'Merry Christmas'
-  q('.name').textContent = greeting.name ?? ''
-  q('.message-text').textContent = greeting.message
+  const setGreeting = (g: Greeting) => {
+    q('.hello').textContent = g.name ? 'Merry Christmas, ' : 'Merry Christmas'
+    q('.name').textContent = g.name ?? ''
+    q('.message-text').textContent = g.message
+  }
+  setGreeting(greeting)
 
   const hintEl = q<HTMLDivElement>('.hint')
   const hintTitle = q<HTMLParagraphElement>('.hint-title')
@@ -90,6 +95,7 @@ export function createARShell(greeting: Greeting): ARShell {
           { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
         )
     },
+    setGreeting,
     showMessage(shown) {
       if (shown === messageShown) return
       messageShown = shown

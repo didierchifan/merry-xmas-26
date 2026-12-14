@@ -5,7 +5,7 @@ import { Resvg } from '@resvg/resvg-js'
 import jsQR from 'jsqr'
 import { describe, expect, it } from 'vitest'
 import { BLEED_MM, CARD_HEIGHT_MM, CARD_WIDTH_MM, MARKER_CENTER_ON_BACK_MM } from '../../src/card/geometry.ts'
-import { parseMarkerDesign } from '../../src/marker/design.ts'
+import { parseMarkerSet } from '../../src/marker/design.ts'
 import { createDetector } from '../../src/tracking/detector.ts'
 import { intrinsicsFor } from '../../src/tracking/fov.ts'
 import { markerModel, projectPoint } from '../../src/tracking/pose.ts'
@@ -13,15 +13,17 @@ import { orbitPose, renderSynthetic } from '../../src/tracking/synth.ts'
 import { loadArt, rasterizeArt } from './art.ts'
 import { faceToSvg, type Face } from './face.ts'
 import { buildBack, buildFront, layoutProblems, qrPlate, QR_SIZE_MM, TRIM } from './faces.ts'
-import { faceOps, PrintDocument } from './pdf.ts'
+import { faceOps, pdfString, PrintDocument } from './pdf.ts'
 import { encodeQr } from './qr.ts'
 import { homeSheetPages, PAPER_MM } from './sheet.ts'
 
 const noArtDir = mkdtempSync(join(tmpdir(), 'cards-test-'))
 const art = { front: loadArt(noArtDir, 'front'), back: loadArt(noArtDir, 'back') }
-const marker = parseMarkerDesign(
+const { markers } = parseMarkerSet(
   JSON.parse(readFileSync(resolve(import.meta.dirname, '../../marker/marker.json'), 'utf8')),
 )
+/** Card 05's marker: any card's would do, as long as the back shows that one. */
+const marker = markers[4]
 const url = 'https://xmas.example.com/c/robin_2026'
 
 const shapesOf = (face: Face, layerId: string) => face.layers.find((l) => l.id === layerId)!.shapes
@@ -87,7 +89,8 @@ describe('back', () => {
     const W = 405
     const H = 720
     const K = intrinsicsFor(W, H, 63)
-    const detector = createDetector(marker)
+    // The app's detector knows every card: the back must read as its own card.
+    const detector = createDetector(markers)
     for (const [distance, tilt, azimuth] of [
       [0.25, 20, 0],
       [0.45, 50, 200],
@@ -106,6 +109,7 @@ describe('back', () => {
       })
       const found = detector.detect({ width: W, height: H, data: gray }).marker
       expect(found, `found at ${distance} m`).not.toBeNull()
+      expect(found!.markerIndex, 'card 05').toBe(4)
       const truth = markerModel(marker.sizeMm / 1000).flatMap((X) => projectPoint(R, t, X, K))
       const rms = Math.sqrt(found!.corners.reduce((s, v, i) => s + (v - truth[i]) ** 2, 0) / 4)
       expect(rms).toBeLessThan(0.3)
@@ -141,7 +145,8 @@ describe('PDF', () => {
     const offsets = [...text.slice(xrefAt).matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]))
     expect(offsets.length).toBeGreaterThan(5)
     offsets.forEach((o, i) => expect(text.slice(o, o + 12)).toMatch(new RegExp(`^${i + 1} 0 obj\\n`)))
-    expect(text).toContain('/TrimBox [8.5039 8.5039 251.1496 161.5748]')
+    // 3 mm bleed, then the 54 × 85.6 mm portrait card: x 3–57 mm, y 3–88.6 mm, in points.
+    expect(text).toContain('/TrimBox [8.5039 8.5039 161.5748 251.1496]')
     expect(text).toContain('/Separation /CutContour')
     expect(text).toContain('/OCProperties')
   })
@@ -160,11 +165,17 @@ describe('PDF', () => {
     const doc = new PrintDocument('test', raster)
     const back = buildBack(marker, art.back, 'test')
     const front = buildFront(encodeQr(url), art.front, 'test')
-    const [frontPage, backPage] = homeSheetPages(doc, 'a4', [{ face: front, label: 'a' }], back, 40)
+    const [frontPage, backPage] = homeSheetPages(doc, 'a4', [{ front, back, label: 'a' }], 36)
     const firstPlacement = (content: string) => Number(/^1 0 0 1 ([\d.]+) [\d.]+ cm$/m.exec(content)![1])
     const fx = firstPlacement(frontPage.content)
     const bx = firstPlacement(backPage.content)
     expect(bx).toBeCloseTo(PAPER_MM.a4.w - fx - back.width, 6)
+  })
+})
+
+describe('PDF text', () => {
+  it('keeps Latin-1 letters and drops accents the standard fonts lack', () => {
+    expect(pdfString('26 - Cătă (Sânzi)')).toBe('(26 - Cata \\(S\\342nzi\\))')
   })
 })
 

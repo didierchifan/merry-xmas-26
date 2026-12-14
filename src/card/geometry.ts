@@ -3,9 +3,12 @@
  * occluder and the tree relative to the marker using these numbers).
  */
 
-/** ISO/IEC 7810 ID-1 (CR80) card. */
-export const CARD_WIDTH_MM = 85.6
-export const CARD_HEIGHT_MM = 54
+/**
+ * ISO/IEC 7810 ID-1 (CR80) card, portrait: width and height are as the card is printed and held,
+ * front and back upright (the marker is upright on the back).
+ */
+export const CARD_WIDTH_MM = 54
+export const CARD_HEIGHT_MM = 85.6
 export const CARD_CORNER_RADIUS_MM = 3.18
 
 /** Artwork extends this far past the cut on every side. */

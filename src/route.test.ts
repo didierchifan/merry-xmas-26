@@ -13,4 +13,13 @@ describe('cardIdFromPath', () => {
     expect(cardIdFromPath('/c/a/b')).toBeNull()
     expect(cardIdFromPath('/c/<script>')).toBeNull()
   })
+
+  it('reads the id under a base path', () => {
+    expect(cardIdFromPath('/xmas/c/anna', '/xmas/')).toBe('anna')
+    expect(cardIdFromPath('/xmas/c/anna/', '/xmas/')).toBe('anna')
+    expect(cardIdFromPath('/xmas/', '/xmas/')).toBeNull()
+    expect(cardIdFromPath('/xmas', '/xmas/')).toBeNull()
+    expect(cardIdFromPath('/c/anna', '/xmas/')).toBeNull()
+    expect(cardIdFromPath('/other/c/anna', '/xmas/')).toBeNull()
+  })
 })

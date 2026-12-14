@@ -73,9 +73,21 @@ export class PdfWriter {
   }
 }
 
-/** Escape a string for a PDF literal; anything outside printable ASCII becomes "?". */
-export const pdfString = (s: string): string =>
-  `(${s.replace(/[^\x20-\x7e]/g, '?').replace(/[\\()]/g, (c) => `\\${c}`)})`
+/**
+ * A PDF string literal in the standard fonts' WinAnsi encoding. Latin-1 letters (â, î, é…) are kept;
+ * others lose their accents (ă → a, ș → s); anything left over becomes "?".
+ */
+export const pdfString = (s: string): string => {
+  let out = ''
+  for (const ch of s) {
+    const plain = ch.codePointAt(0)! > 0xff ? ch.normalize('NFD').replace(/\p{M}/gu, '') : ch
+    const code = plain.length === 1 ? plain.charCodeAt(0) : -1
+    if (code >= 0x20 && code <= 0x7e) out += /[\\()]/.test(plain) ? `\\${plain}` : plain
+    else if (code >= 0xa0 && code <= 0xff) out += `\\${code.toString(8)}`
+    else out += '?'
+  }
+  return `(${out})`
+}
 
 export interface PageSpec {
   widthMm: number

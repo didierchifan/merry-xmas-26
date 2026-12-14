@@ -1,9 +1,10 @@
 /**
- * The AR marker: parsing and checking the design file (marker/marker.json) and
- * rendering it as SVG. Pure functions, shared by the app, the print scripts and tests.
+ * The AR markers: parsing and checking the design file (marker/marker.json, one marker per card)
+ * and rendering them as SVG. Pure functions, shared by the app, the print scripts and tests.
  *
  * Layout, in cells: a white margin, a black border `borderCells` thick, then an
- * N×N grid of bits. `sizeMm` is the outer edge of the black border.
+ * N×N grid of bits. `sizeMm` is the outer edge of the black border. Every marker in the file has
+ * the same layout; only the bits differ, and they tell the cards apart.
  */
 
 export interface MarkerDesign {
@@ -92,6 +93,82 @@ export function parseMarkerDesign(raw: unknown): MarkerDesign {
   }
 }
 
+/** The markers of marker/marker.json: one per card, all with the same layout. */
+export interface MarkerSet {
+  name: string
+  sizeMm: number
+  marginMm: number
+  borderCells: number
+  n: number
+  gridCells: number
+  cellMm: number
+  footprintMm: number
+  /** In card order: markers[0] goes on card 01. */
+  markers: MarkerDesign[]
+}
+
+/**
+ * The card number a marker belongs to: index 0 → "01". It is also that card's id in cards.json and
+ * the number printed on its front, so the marker says whose card it is.
+ */
+export const markerNumber = (index: number): string => String(index + 1).padStart(2, '0')
+
+/** The marker of the card with this id ("01" → 0), or null if the id isn't one of `count` marker numbers. */
+export function cardMarkerIndex(id: string, count: number): number | null {
+  if (!/^\d+$/.test(id)) return null
+  const index = Number(id) - 1
+  return index >= 0 && index < count && markerNumber(index) === id ? index : null
+}
+
+/** Validate marker/marker.json. Throws MarkerDesignError listing every problem. */
+export function parseMarkerSet(raw: unknown): MarkerSet {
+  if (!isRecord(raw)) throw new MarkerDesignError(['the marker file must be a JSON object'])
+  const problems: string[] = []
+  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : null
+  if (!name) problems.push('"name" must be a non-empty string')
+  const list = raw.markers
+  const markers: MarkerDesign[] = []
+  if (!Array.isArray(list) || list.length === 0) {
+    problems.push('"markers" must be a non-empty array of bit grids')
+  } else {
+    list.forEach((bits, i) => {
+      try {
+        markers.push(
+          parseMarkerDesign({
+            name: `${name ?? 'marker'}-${markerNumber(i)}`,
+            sizeMm: raw.sizeMm,
+            marginMm: raw.marginMm,
+            borderCells: raw.borderCells,
+            bits,
+          }),
+        )
+      } catch (err) {
+        if (!(err instanceof MarkerDesignError)) throw err
+        // Layout problems are the same for every marker: report them once.
+        for (const p of err.problems) {
+          const message = /bits/.test(p) ? `marker ${markerNumber(i)}: ${p}` : p
+          if (!problems.includes(message)) problems.push(message)
+        }
+      }
+    })
+    if (markers.some((m) => m.n !== markers[0].n))
+      problems.push('every marker must have the same number of rows of bits')
+  }
+  if (problems.length) throw new MarkerDesignError(problems)
+  const first = markers[0]
+  return {
+    name: name as string,
+    sizeMm: first.sizeMm,
+    marginMm: first.marginMm,
+    borderCells: first.borderCells,
+    n: first.n,
+    gridCells: first.gridCells,
+    cellMm: first.cellMm,
+    footprintMm: first.footprintMm,
+    markers,
+  }
+}
+
 /** Rotate an N×N bit grid 90° clockwise. */
 export function rotateBits(bits: Uint8Array, n: number): Uint8Array {
   const out = new Uint8Array(n * n)
@@ -161,8 +238,68 @@ export interface MarkerAnalysis {
 export const MARKER_RULES = {
   minRotationDistance: 6,
   goodRotationDistance: 12,
+  /**
+   * Between two markers, over every rotation. The detector accepts up to 3 misread bits, so two
+   * markers must differ by more than twice that for one never to be read as the other.
+   */
+  minSetDistance: 7,
+  goodSetDistance: 12,
   blackRatio: [0.3, 0.7] as const,
   minMarginCells: 1,
+}
+
+/** Fewest bits between `a` and any rotation of `b`. */
+export function rotatedDistance(a: Uint8Array, b: Uint8Array, n: number): number {
+  let best = hamming(a, b)
+  let r = b
+  for (let k = 1; k < 4; k++) {
+    r = rotateBits(r, n)
+    best = Math.min(best, hamming(a, r))
+  }
+  return best
+}
+
+export interface MarkerSetAnalysis {
+  markers: MarkerAnalysis[]
+  /** Fewest bits between any two markers, over every rotation; Infinity with one marker. */
+  setDistance: number
+  /** The two marker indexes that are closest. */
+  closest: [number, number] | null
+  issues: MarkerIssue[]
+}
+
+/** Checks every marker on its own, then that no two can be mistaken for each other. */
+export function analyzeMarkerSet(set: MarkerSet): MarkerSetAnalysis {
+  const markers = set.markers.map(analyzeMarker)
+  const issues: MarkerIssue[] = []
+  markers.forEach((a, i) => {
+    for (const issue of a.issues)
+      issues.push({ ...issue, message: `marker ${markerNumber(i)}: ${issue.message}` })
+  })
+  let setDistance = Infinity
+  let closest: [number, number] | null = null
+  for (let i = 0; i < set.markers.length; i++)
+    for (let j = i + 1; j < set.markers.length; j++) {
+      const d = rotatedDistance(set.markers[i].bits, set.markers[j].bits, set.n)
+      if (d < setDistance) {
+        setDistance = d
+        closest = [i, j]
+      }
+    }
+  if (closest) {
+    const pair = `markers ${markerNumber(closest[0])} and ${markerNumber(closest[1])}`
+    if (setDistance < MARKER_RULES.minSetDistance)
+      issues.push({
+        level: 'error',
+        message: `${pair} differ by only ${setDistance} bits (need ≥ ${MARKER_RULES.minSetDistance}): the tracker could mistake one card for the other`,
+      })
+    else if (setDistance < MARKER_RULES.goodSetDistance)
+      issues.push({
+        level: 'warn',
+        message: `${pair} differ by ${setDistance} bits; ≥ ${MARKER_RULES.goodSetDistance} tolerates glare and blur better`,
+      })
+  }
+  return { markers, setDistance, closest, issues }
 }
 
 export function analyzeMarker(design: MarkerDesign): MarkerAnalysis {

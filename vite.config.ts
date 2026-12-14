@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import basicSsl from '@vitejs/plugin-basic-ssl'
@@ -5,7 +6,7 @@ import * as prettier from 'prettier'
 import QRCode from 'qrcode'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
-import { parseCardsFile, type CardEntry } from './src/cards.ts'
+import { basePath, parseCardsFile, type CardEntry } from './src/cards.ts'
 import { CARD_ID_SOURCE } from './src/route.ts'
 
 const TREE_STYLE_FILE = 'src/tree/tree-style.json'
@@ -61,8 +62,8 @@ function treeLabSave(): Plugin {
 }
 
 /**
- * Publishes each card's greeting as `/cards/<id>.json` (name and message only): emitted into the
- * build, served from cards.json in dev. The page fetches only its own card, so one card's link
+ * Publishes each card's greeting as `<base>cards/<id>.json` (name and message only): emitted into
+ * the build, served from cards.json in dev. The page fetches only its own card, so one card's link
  * doesn't carry every other name and message in its JavaScript.
  */
 function cardsData(): Plugin {
@@ -74,7 +75,8 @@ function cardsData(): Plugin {
   return {
     name: 'cards-data',
     configureServer(server) {
-      server.middlewares.use('/cards', async (req, res, next) => {
+      // Mounted under the base: this runs before Vite's own middleware strips it from the URL.
+      server.middlewares.use(`${server.config.base}cards`, async (req, res, next) => {
         const id = path.exec(req.url?.split('?')[0] ?? '')?.[1]
         if (!id) return next()
         try {
@@ -124,6 +126,11 @@ function phoneQr(): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
+  // Served from the path in cards.json's baseUrl (`/merry-x-mas/` for https://didierchifan.com/merry-x-mas),
+  // so the links on the printed cards and the built app's URLs always agree. vercel.json repeats it.
+  base: basePath(
+    parseCardsFile(JSON.parse(readFileSync(resolve(import.meta.dirname, 'cards.json'), 'utf8'))).baseUrl,
+  ),
   // `npm run dev:phone`: https on the local network (cameras need a secure page) + a QR code to open it.
   plugins:
     mode === 'phone' ? [basicSsl(), phoneQr(), treeLabSave(), cardsData()] : [treeLabSave(), cardsData()],

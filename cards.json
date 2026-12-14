@@ -1,21 +1,126 @@
 {
-  "baseUrl": "https://example.com",
+  "baseUrl": "https://didierchifan.com/merry-x-mas",
   "homePaper": "a4",
   "cards": [
     {
-      "id": "alex",
-      "name": "Alex",
-      "message": "Wishing you a cosy Christmas and a bright new year."
+      "id": "01",
+      "name": "Bog"
     },
     {
-      "id": "sam",
-      "name": "Sam",
-      "message": "May your days be merry and your evenings full of light."
+      "id": "02",
+      "name": "Ursi"
     },
     {
-      "id": "robin",
-      "name": "Robin",
-      "message": "Thank you for this year. Merry Christmas!"
+      "id": "03",
+      "name": "Albina"
+    },
+    {
+      "id": "04",
+      "name": "Jules"
+    },
+    {
+      "id": "05",
+      "name": "Andreea"
+    },
+    {
+      "id": "06",
+      "name": "Tudi"
+    },
+    {
+      "id": "07",
+      "name": "Lari"
+    },
+    {
+      "id": "08",
+      "name": "Dani"
+    },
+    {
+      "id": "09",
+      "name": "Olivia"
+    },
+    {
+      "id": "10",
+      "name": "Ioana"
+    },
+    {
+      "id": "11",
+      "name": "Diana"
+    },
+    {
+      "id": "12",
+      "name": "Sebi"
+    },
+    {
+      "id": "13",
+      "name": "Dana"
+    },
+    {
+      "id": "14",
+      "name": "Ioana"
+    },
+    {
+      "id": "15",
+      "name": "Sibel"
+    },
+    {
+      "id": "16",
+      "name": "Ali"
+    },
+    {
+      "id": "17",
+      "name": "Corina"
+    },
+    {
+      "id": "18",
+      "name": "Nistor"
+    },
+    {
+      "id": "19",
+      "name": "Elena"
+    },
+    {
+      "id": "20",
+      "name": "Frantz"
+    },
+    {
+      "id": "21",
+      "name": "Sara"
+    },
+    {
+      "id": "22",
+      "name": "Renate"
+    },
+    {
+      "id": "23",
+      "name": "Alex"
+    },
+    {
+      "id": "24",
+      "name": "Stefan"
+    },
+    {
+      "id": "25",
+      "name": "Sânzi"
+    },
+    {
+      "id": "26",
+      "name": "Cătă"
+    },
+    {
+      "id": "27",
+      "name": "Dodi"
+    },
+    {
+      "id": "28",
+      "name": "Toni"
+    },
+    {
+      "id": "29",
+      "name": "Mianda"
+    },
+    {
+      "id": "30",
+      "name": "Jokey"
     }
   ]
 }

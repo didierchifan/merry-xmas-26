@@ -8,6 +8,9 @@
  *
  * The 3D scene is built on the first start and kept: stopping and starting again (closing and
  * reopening the camera) reuses it, so the shaders are only compiled once.
+ *
+ * Every card has its own marker. Once a few frames agree on which one is in view, the session
+ * knows the card (onIdentify) and from then on tracks that card's marker only.
  */
 import type { CameraModel } from '../tracking/fov.ts'
 import { cameraModel, loadFov } from '../tracking/fov.ts'
@@ -17,6 +20,7 @@ import { Tracker, type TrackerFrame, type TrackerSettings } from '../tracking/tr
 import { generateTree } from '../tree/generate.ts'
 import type { TreeStyle } from '../tree/style.ts'
 import { ARScene } from './arScene.ts'
+import { CardIdentity } from './cardIdentity.ts'
 import { GrowthController, type GrowthState } from './growth.ts'
 import { FrameTimeWatch, type Quality } from './quality.ts'
 
@@ -39,6 +43,8 @@ export interface ARSessionOptions {
   onDrawFrame?: (ctx: CanvasRenderingContext2D, frame: TrackerFrame, model: CameraModel) => void
   /** Every display frame once the first camera frame is on screen. */
   onUpdate?: (state: GrowthState, now: number) => void
+  /** Once, when it's clear which card is in view: its marker index (0 = card 01). */
+  onIdentify?: (markerIndex: number) => void
   /** Drop to low quality when frames are slow (see quality.ts). Default true. */
   adaptiveQuality?: boolean
   /** Start at this quality (the debug page can force 'low'). Default 'high'. */
@@ -64,6 +70,8 @@ export class ARSession {
   dpr = 1
   /** Low once frames were too slow; stays low (see quality.ts). */
   quality: Quality
+  /** Which card this is, once seen; kept across stops and starts. */
+  readonly card = new CardIdentity()
 
   private readonly opts: ARSessionOptions
   private readonly ctx: CanvasRenderingContext2D
@@ -73,6 +81,7 @@ export class ARSession {
   private raf = 0
   private sceneReady: Promise<void> | null = null
   private frameWatch = new FrameTimeWatch()
+  private greetingName: string | null = null
 
   constructor(opts: ARSessionOptions) {
     this.opts = opts
@@ -113,6 +122,11 @@ export class ARSession {
     const tracker = new Tracker(source, this.opts.markerSizeM, (f) => this.onFrame(f), {
       ...settings,
       fovDeg,
+      // A card seen before: look for its marker only.
+      detector: {
+        ...settings.detector,
+        onlyMarker: this.card.index ?? settings.detector?.onlyMarker ?? null,
+      },
     })
     this.tracker = tracker
     this.raf = requestAnimationFrame(this.draw)
@@ -143,6 +157,12 @@ export class ARSession {
     this.scene?.resize(this.viewW, this.viewH, this.dpr)
   }
 
+  /** The name in the 3D greeting above the tree (null: just "Merry Christmas"). */
+  setGreetingName(name: string | null): void {
+    this.greetingName = name
+    this.scene?.setGreetingName(name)
+  }
+
   /** Pixel ratio 1, half the snow, no bloom. */
   setQuality(quality: Quality): void {
     this.quality = quality
@@ -169,12 +189,15 @@ export class ARSession {
       const tree = generateTree(opts.seed, opts.style)
       await breathe()
       scene.setTree(tree)
+      scene.setGreetingName(this.greetingName)
       scene.setQuality(this.quality)
       scene.resize(this.viewW, this.viewH, this.dpr)
       await breathe()
       // A portrait 720p frame stands in for the camera's until the first one arrives.
       await scene.prepare(cameraModel(720, 1280, this.viewW, this.viewH, fovDeg))
       this.scene = scene
+      // In case the name arrived while the shaders were compiling.
+      scene.setGreetingName(this.greetingName)
     } catch (err) {
       this.sceneError = err instanceof Error ? err : new Error(String(err))
     }
@@ -187,6 +210,13 @@ export class ARSession {
       return
     }
     this.growth.onDetection(!!f.pose, performance.now())
+    const seen = f.pose ? (f.detection?.marker?.markerIndex ?? null) : null
+    const identified = this.card.observe(seen)
+    if (identified !== null) {
+      if (this.tracker)
+        this.tracker.settings.detector = { ...this.tracker.settings.detector, onlyMarker: identified }
+      this.opts.onIdentify?.(identified)
+    }
     this.opts.onFrame?.(f)
     this.pending?.bitmap.close()
     this.pending = f

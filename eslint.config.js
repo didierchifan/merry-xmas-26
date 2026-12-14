@@ -5,7 +5,8 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 export default defineConfig(
-  globalIgnores(['dist', 'coverage', 'print']),
+  // src/vendor: copied unchanged from elsewhere (see its README).
+  globalIgnores(['dist', 'coverage', 'print', 'src/vendor']),
   js.configs.recommended,
   tseslint.configs.recommended,
   {

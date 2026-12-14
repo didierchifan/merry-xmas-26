@@ -1,16 +1,17 @@
 /// <reference lib="webworker" />
 /**
- * Detector worker: scales each frame to the detection size, converts it to gray and finds the marker.
+ * Detector worker: scales each frame to the detection size, converts it to gray and finds a card's marker.
  */
 import rawDesign from '../../marker/marker.json'
-import { parseMarkerDesign } from '../marker/design.ts'
+import { parseMarkerSet } from '../marker/design.ts'
 import { createDetector } from './detector.ts'
 import { rgbaToGray } from './image.ts'
 import type { FromWorker, ToWorker } from './protocol.ts'
 
 declare const self: DedicatedWorkerGlobalScope
 
-const detector = createDetector(parseMarkerDesign(rawDesign))
+/** Knows all the card markers: the result says which card is in view. */
+const detector = createDetector(parseMarkerSet(rawDesign).markers)
 let gray: Uint8Array = new Uint8Array(0)
 let canvas: OffscreenCanvas | null = null
 let ctx: OffscreenCanvasRenderingContext2D | null = null

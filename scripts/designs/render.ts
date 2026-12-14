@@ -127,9 +127,10 @@ export interface CardLayout {
    */
   plate: { x: number; y: number; w: number; h: number }
   /**
-   * Stack the headline, the plate and the card number (`number: under-plate`) in one column: the
-   * headline on the top margin, the number's circle on the bottom margin, and the plate centred
-   * between them. Without it, the plate stays where `plate` puts it.
+   * Stack the headline, the plate and the card number (`number: under-plate`) in one column, from
+   * the bottom up: the number's circle on the bottom margin, the plate the same distance above it,
+   * and the headline centred between the plate and the top of the card. Without it, the headline
+   * starts on the top margin and the plate stays where `plate` puts it.
    */
   stack?: boolean
   /** Where the steps go; leave it out for a card without them. */
@@ -143,6 +144,37 @@ export interface CardLayout {
   }
   /** The card number's circle: just above the steps on their left edge, or centred under the plate. */
   number: { at: 'above-steps' } | { at: 'under-plate' }
+}
+
+/**
+ * A single card page without text: the background screenshot with an SVG in mm over it (the card
+ * back). Printed like cardsHtml's pages, with no layout step.
+ */
+export function plainCardHtml(
+  title: string,
+  widthMm: number,
+  heightMm: number,
+  background: string,
+  svg: string,
+): string {
+  const W = widthMm
+  const H = heightMm
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>${title}</title><style>
+@page { size: ${W}mm ${H}mm; margin: 0 }
+html, body { margin: 0; padding: 0; background: #000 }
+.card {
+  position: relative; width: ${W}mm; height: ${H}mm; overflow: hidden;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.bg, .overlay { position: absolute; left: 0; top: 0; display: block }
+.bg { width: 100%; height: 100% }
+</style></head><body>
+<section class="card" aria-label="${title}">
+  <img class="bg" src="${background}" alt="">
+  <svg class="overlay" xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}">${svg}</svg>
+</section>
+</body></html>`
 }
 
 /**
@@ -234,22 +266,22 @@ window.layoutCards = async () => {
     const baselines = his.map((_, i) => his[0].ascent * hs + i * HEADLINE_LINE * hs)
     const headHeight = Math.max(...his.map((hi, i) => baselines[i] + hi.descent * hs))
 
-    lines.forEach((line, i) => {
-      const hi = his[i]
-      set(line, { 'font-size': hs, x: L.widthMm / 2 - ((hi.right - hi.left) / 2) * hs, y: L.marginMm + baselines[i] })
-    })
-    const headBottom = L.marginMm + headHeight
-
+    let top = L.marginMm
     let p = L.plate
     let ringGap = RING_GAP
     if (L.stack) {
       if (L.number.at !== 'under-plate') throw new Error('a stacked card has its number under the plate')
-      const ringTop = L.heightMm - L.marginMm - RING
-      p = { ...p, y: (headBottom + ringTop - p.h) / 2 }
-      ringGap = ringTop - (p.y + p.h)
-      if (ringGap < RING_GAP) problems.add('the QR code comes within ' + RING_GAP + ' mm of the card number')
+      ringGap = L.marginMm
+      p = { ...p, y: L.heightMm - L.marginMm - RING - ringGap - p.h }
+      top = (p.y - headHeight) / 2
+      if (top < L.marginMm) problems.add('the headline crosses the top margin')
       set(card.querySelector('.qr'), { transform: 'translate(0 ' + +(p.y - L.plate.y).toFixed(4) + ')' })
     }
+    lines.forEach((line, i) => {
+      const hi = his[i]
+      set(line, { 'font-size': hs, x: L.widthMm / 2 - ((hi.right - hi.left) / 2) * hs, y: top + baselines[i] })
+    })
+    const headBottom = top + headHeight
     if (headBottom > p.y - 1) problems.add('the headline comes within 1 mm of the QR code')
 
     // One x for every line keeps the monospace columns (numbers, dots) aligned.

@@ -12,7 +12,11 @@ export interface CardEntry {
 export type HomePaper = 'a4' | 'letter'
 
 export interface CardsFile {
-  /** Where the app is deployed; each QR code encodes `${baseUrl}/c/${id}`. */
+  /**
+   * Where the app is deployed, with no trailing slash: an origin, or an origin and a path when the
+   * app lives in a folder of a site (`https://example.com/xmas`). Each QR code encodes
+   * `${baseUrl}/c/${id}`, and the build serves the app from that path (see basePath).
+   */
   baseUrl: string
   /** Paper size for the home-print sheet. */
   homePaper: HomePaper
@@ -48,9 +52,8 @@ export function parseCardsFile(raw: unknown): CardsFile {
       const url = new URL(raw.baseUrl)
       if (url.protocol !== 'https:' && url.protocol !== 'http:')
         problems.push(`"baseUrl" must start with https:// (got ${url.protocol})`)
-      if (url.pathname !== '/' || url.search || url.hash)
-        problems.push('"baseUrl" must be just the origin, with no path, query or #fragment')
-      baseUrl = url.origin
+      if (url.search || url.hash) problems.push('"baseUrl" must not have a ?query or #fragment')
+      baseUrl = url.origin + url.pathname.replace(/\/+$/, '')
     } catch {
       problems.push(`"baseUrl" is not a valid URL: ${raw.baseUrl}`)
     }
@@ -93,6 +96,11 @@ export function parseCardsFile(raw: unknown): CardsFile {
 
   if (problems.length) throw new CardsFileError(problems)
   return { baseUrl, homePaper: homePaper as HomePaper, cards }
+}
+
+/** The path the app is served from, with a slash at each end: `/` or `/xmas/` (Vite's `base`). */
+export function basePath(baseUrl: string): string {
+  return new URL(baseUrl).pathname.replace(/\/*$/, '/')
 }
 
 /** The link a card's QR code opens. */

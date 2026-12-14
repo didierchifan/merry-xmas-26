@@ -1,5 +1,5 @@
 /**
- * Who a card is for. Each card's entry is published as `/cards/<id>.json` (see the cards-data
+ * Who a card is for. Each card's entry is published as `<base>cards/<id>.json` (see the cards-data
  * plugin in vite.config.ts), so a card's page loads only its own name and message.
  */
 import { MAX_MESSAGE_LENGTH, MAX_NAME_LENGTH } from '../cards.ts'
@@ -40,7 +40,7 @@ export function greetingFor(card: CardGreeting | null): Greeting {
 /** Loads a card's greeting; null when it doesn't exist, the network fails or it takes too long. */
 export async function fetchCard(id: string, timeoutMs = 3000): Promise<CardGreeting | null> {
   try {
-    const res = await fetch(`/cards/${encodeURIComponent(id)}.json`, {
+    const res = await fetch(`${import.meta.env.BASE_URL}cards/${encodeURIComponent(id)}.json`, {
       signal: AbortSignal.timeout?.(timeoutMs),
     })
     if (!res.ok) return null

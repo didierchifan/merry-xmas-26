@@ -58,28 +58,27 @@ function header(line1: string, line2: string): string {
 export function homeSheetPages(
   doc: PrintDocument,
   paper: HomePaper,
-  fronts: { face: Face; label: string }[],
-  back: Face,
+  cards: { front: Face; back: Face; label: string }[],
   markerMm: number,
 ): PageSpec[] {
   const { w, h } = PAPER_MM[paper]
-  const g = sheetGrid(paper, back.width, back.height)
+  const g = sheetGrid(paper, cards[0].back.width, cards[0].back.height)
   const perSheet = g.cols * g.rows
-  const sheets = Math.ceil(fronts.length / perSheet)
+  const sheets = Math.ceil(cards.length / perSheet)
   const pages: PageSpec[] = []
   const scaleNote = `Print at 100% / Actual size. The bar must measure 100 mm and the black marker square ${markerMm} mm.`
 
   for (let s = 0; s < sheets; s++) {
-    const batch = fronts.slice(s * perSheet, (s + 1) * perSheet)
+    const batch = cards.slice(s * perSheet, (s + 1) * perSheet)
     const frontOps = [header(`Card fronts - sheet ${s + 1} of ${sheets}`, scaleNote)]
     const backOps = [header(`Card backs - print on the reverse, flip on the long edge`, scaleNote)]
-    batch.forEach(({ face, label }, i) => {
+    batch.forEach(({ front, back, label }, i) => {
       const col = i % g.cols
       const row = Math.floor(i / g.cols)
       const x = g.x0 + col * g.pitchX
       const y = g.y0 + row * g.pitchY
-      frontOps.push(faceOps(face, doc, x, y), textOps(x + 1, y + face.height + 2.6, 2, label))
-      // Long-edge flip mirrors the page left to right.
+      frontOps.push(faceOps(front, doc, x, y), textOps(x + 1, y + front.height + 2.6, 2, label))
+      // Long-edge flip mirrors the page left to right; each card's own marker lands behind it.
       backOps.push(faceOps(back, doc, w - x - back.width, y))
     })
     pages.push(

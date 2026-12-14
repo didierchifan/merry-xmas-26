@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { parseMarkerDesign } from '../marker/design.ts'
+import { CARD_HEIGHT_MM, CARD_WIDTH_MM } from '../card/geometry.ts'
+import { markerNumber, parseMarkerSet, type MarkerDesign } from '../marker/design.ts'
 import { mulberry32 } from '../random.ts'
 import { createDetector } from './detector.ts'
 import { cameraModel, coverCrop, intrinsicsFor } from './fov.ts'
@@ -11,9 +12,11 @@ import { OneEuroVector } from './oneEuro.ts'
 import { choosePose, markerModel, projectPoint, solveMarkerPose, type Intrinsics, type Pose } from './pose.ts'
 import { markerCardTexture, orbitPose, renderSynthetic } from './synth.ts'
 
-const design = parseMarkerDesign(
+const { markers } = parseMarkerSet(
   JSON.parse(readFileSync(resolve(import.meta.dirname, '../../marker/marker.json'), 'utf8')),
 )
+/** Card 01's marker; the scenes show it unless they say otherwise. */
+const design = markers[0]
 const SIZE = design.sizeMm / 1000
 const W = 405
 const H = 720
@@ -94,7 +97,14 @@ interface Case {
 
 function scene(
   c: Case,
-  opts: { blur?: number; noise?: number; seed?: number; shift?: [number, number] } = {},
+  opts: {
+    blur?: number
+    noise?: number
+    seed?: number
+    shift?: [number, number]
+    marker?: MarkerDesign
+    supersample?: number
+  } = {},
 ) {
   const pose = orbitPose(c.distance, c.tilt, c.azimuth)
   // Move the marker off-centre in the image.
@@ -105,8 +115,8 @@ function scene(
     K,
     R: pose.R,
     t,
-    texture: markerCardTexture(design),
-    supersample: 3,
+    texture: markerCardTexture(opts.marker ?? design),
+    supersample: opts.supersample ?? 3,
     blur: opts.blur ?? 0.8,
     noise: opts.noise ?? 3,
     seed: opts.seed ?? 1,
@@ -115,7 +125,8 @@ function scene(
 }
 
 describe('detector + pose on rendered frames', () => {
-  const detector = createDetector(design)
+  /** Knows every card's marker, like the app's. */
+  const detector = createDetector(markers)
   const cases: Case[] = []
   for (const distance of [0.2, 0.35, 0.5])
     for (const tilt of [0, 35, 55])
@@ -126,10 +137,12 @@ describe('detector + pose on rendered frames', () => {
     const out = detector.detect({ width: W, height: H, data: gray })
     expect(out.marker, 'marker detected').not.toBeNull()
     const m = out.marker!
+    expect(m.markerIndex, 'card 01').toBe(0)
     expect(m.bitErrors).toBe(0)
     expect(m.refined).toBe(true)
     const cornerErr = rmsCorner(m.corners, truthCorners(R, t))
-    expect(cornerErr).toBeLessThan(0.2)
+    // Sub-pixel: 0.05–0.16 px in most views, 0.25 px at worst with the 36 mm marker.
+    expect(cornerErr).toBeLessThan(0.3)
     const pose = choosePose(solveMarkerPose(m.corners, K, SIZE), R)!
     const dist = Math.hypot(t[0], t[1], t[2])
     const posErr = Math.hypot(pose.t[0] - t[0], pose.t[1] - t[1], pose.t[2] - t[2])
@@ -179,10 +192,33 @@ describe('detector + pose on rendered frames', () => {
       K,
       ...orbitPose(0.3, 30, 0),
       texture: (x, y) =>
-        x < 0 || y < 0 || x > 85.6 || y > 54 ? null : (Math.floor(x / 6) + Math.floor(y / 6)) % 2 ? 30 : 220,
+        x < 0 || y < 0 || x > CARD_WIDTH_MM || y > CARD_HEIGHT_MM
+          ? null
+          : (Math.floor(x / 6) + Math.floor(y / 6)) % 2
+            ? 30
+            : 220,
       noise: 3,
     })
     expect(createDetector(design).detect({ width: W, height: H, data: blank }).marker).toBeNull()
+  })
+
+  it('tells every card apart, whichever way round it lies', () => {
+    const seen = markers.map((marker, i) => {
+      const { gray } = scene(
+        { distance: 0.3, tilt: 30, azimuth: (i * 97) % 360 },
+        { marker, supersample: 2, seed: i + 1 },
+      )
+      const m = detector.detect({ width: W, height: H, data: gray }).marker
+      return m ? `${markerNumber(m.markerIndex)} (${m.bitErrors} bit errors)` : 'not found'
+    })
+    expect(seen).toEqual(markers.map((_, i) => `${markerNumber(i)} (0 bit errors)`))
+  })
+
+  it('looks for one card only once told which', () => {
+    const { gray } = scene({ distance: 0.3, tilt: 20, azimuth: 40 }, { marker: markers[6] })
+    const image = { width: W, height: H, data: gray }
+    expect(detector.detect(image, { onlyMarker: 6 }).marker?.markerIndex).toBe(6)
+    expect(detector.detect(image, { onlyMarker: 0 }).marker).toBeNull()
   })
 
   it('reports the printed corner order whatever the in-plane rotation', () => {

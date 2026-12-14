@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { cardUrl, CardsFileError, parseCardsFile } from './cards.ts'
+import { basePath, cardUrl, CardsFileError, parseCardsFile } from './cards.ts'
 import { cardIdFromPath } from './route.ts'
 
 const valid = {
@@ -44,8 +44,17 @@ describe('parseCardsFile', () => {
     expect(problems.join('\n')).toMatch(/"alex" repeats cards\[1\]/)
   })
 
-  it('rejects a base URL with a path', () => {
-    expect(problemsOf({ ...valid, baseUrl: 'https://x.dev/app' }).join()).toMatch(/just the origin/)
+  it('keeps a path in the base URL, without the trailing slash', () => {
+    const f = parseCardsFile({ ...valid, baseUrl: 'https://x.dev/app/' })
+    expect(f.baseUrl).toBe('https://x.dev/app')
+    expect(cardUrl(f.baseUrl, 'alex')).toBe('https://x.dev/app/c/alex')
+    expect(basePath(f.baseUrl)).toBe('/app/')
+    expect(basePath(parseCardsFile(valid).baseUrl)).toBe('/')
+  })
+
+  it('rejects a base URL with a query or fragment', () => {
+    expect(problemsOf({ ...valid, baseUrl: 'https://x.dev/?a=1' }).join()).toMatch(/query or #fragment/)
+    expect(problemsOf({ ...valid, baseUrl: 'https://x.dev/#a' }).join()).toMatch(/query or #fragment/)
   })
 
   it('accepts the committed cards.json, and every card URL routes back to its id', () => {
@@ -53,7 +62,17 @@ describe('parseCardsFile', () => {
     const f = parseCardsFile(raw)
     for (const card of f.cards) {
       const url = new URL(cardUrl(f.baseUrl, card.id))
-      expect(cardIdFromPath(url.pathname)).toBe(card.id)
+      expect(cardIdFromPath(url.pathname, basePath(f.baseUrl))).toBe(card.id)
     }
+  })
+
+  it('serves the committed base path from vercel.json', () => {
+    const base = basePath(
+      parseCardsFile(JSON.parse(readFileSync(resolve(import.meta.dirname, '../cards.json'), 'utf8'))).baseUrl,
+    )
+    const vercel = JSON.parse(readFileSync(resolve(import.meta.dirname, '../vercel.json'), 'utf8')) as {
+      rewrites: { source: string; destination: string }[]
+    }
+    expect(vercel.rewrites).toContainEqual({ source: `${base}c/:id`, destination: '/index.html' })
   })
 })
