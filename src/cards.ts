@@ -11,6 +11,15 @@ export interface CardEntry {
 
 export type HomePaper = 'a4' | 'letter'
 
+/**
+ * On the A4 print sheets (npm run designs), card `from` starts a new sheet, and it and the cards after
+ * it (up to the next group) carry `title` in the sheet's header.
+ */
+export interface PrintGroup {
+  from: string
+  title: string
+}
+
 export interface CardsFile {
   /**
    * Where the app is deployed, with no trailing slash: an origin, or an origin and a path when the
@@ -21,6 +30,8 @@ export interface CardsFile {
   /** Paper size for the home-print sheet. */
   homePaper: HomePaper
   cards: CardEntry[]
+  /** Groups of cards that each start a new print sheet, under a title. */
+  printGroups: PrintGroup[]
 }
 
 export class CardsFileError extends Error {
@@ -94,8 +105,30 @@ export function parseCardsFile(raw: unknown): CardsFile {
     })
   }
 
+  const printGroups: PrintGroup[] = []
+  const rawGroups = raw.printGroups ?? []
+  if (raw.stickerPages !== undefined)
+    problems.push('"stickerPages" is now "printGroups" (there are no marker stickers any more): rename it')
+  if (!Array.isArray(rawGroups)) {
+    problems.push('"printGroups" must be an array of { "from": card id, "title": text }')
+  } else {
+    const ids = new Set(cards.map((c) => c.id))
+    rawGroups.forEach((entry, i) => {
+      const at = `printGroups[${i}]`
+      const { from, title } = isRecord(entry) ? entry : {}
+      if (typeof from !== 'string' || !ids.has(from))
+        problems.push(`${at}.from must be the id of a card in "cards" (got ${JSON.stringify(from)})`)
+      else if (printGroups.some((p) => p.from === from))
+        problems.push(`${at}.from "${from}" starts another print group already`)
+      if (typeof title !== 'string' || !title.trim() || title.length > MAX_NAME_LENGTH)
+        problems.push(`${at}.title must be a non-empty string of at most ${MAX_NAME_LENGTH} characters`)
+      if (typeof from === 'string' && typeof title === 'string')
+        printGroups.push({ from, title: title.trim() })
+    })
+  }
+
   if (problems.length) throw new CardsFileError(problems)
-  return { baseUrl, homePaper: homePaper as HomePaper, cards }
+  return { baseUrl, homePaper: homePaper as HomePaper, cards, printGroups }
 }
 
 /** The path the app is served from, with a slash at each end: `/` or `/xmas/` (Vite's `base`). */

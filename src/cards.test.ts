@@ -52,6 +52,28 @@ describe('parseCardsFile', () => {
     expect(basePath(parseCardsFile(valid).baseUrl)).toBe('/')
   })
 
+  it('reads print groups, which must name a card once each', () => {
+    expect(parseCardsFile(valid).printGroups).toEqual([])
+    const f = parseCardsFile({ ...valid, printGroups: [{ from: 'sam_2', title: ' Work ' }] })
+    expect(f.printGroups).toEqual([{ from: 'sam_2', title: 'Work' }])
+    const problems = problemsOf({
+      ...valid,
+      printGroups: [
+        { from: 'nobody', title: 'A' },
+        { from: 'alex', title: '' },
+        { from: 'alex', title: 'B' },
+      ],
+    }).join('\n')
+    expect(problems).toMatch(/printGroups\[0\]\.from must be the id of a card/)
+    expect(problems).toMatch(/printGroups\[1\]\.title/)
+    expect(problems).toMatch(/printGroups\[2\]\.from "alex" starts another print group/)
+    expect(problemsOf({ ...valid, printGroups: {} }).join()).toMatch(/"printGroups" must be an array/)
+  })
+
+  it('asks for the old sticker page breaks to be renamed', () => {
+    expect(problemsOf({ ...valid, stickerPages: [] }).join()).toMatch(/"stickerPages" is now "printGroups"/)
+  })
+
   it('rejects a base URL with a query or fragment', () => {
     expect(problemsOf({ ...valid, baseUrl: 'https://x.dev/?a=1' }).join()).toMatch(/query or #fragment/)
     expect(problemsOf({ ...valid, baseUrl: 'https://x.dev/#a' }).join()).toMatch(/query or #fragment/)

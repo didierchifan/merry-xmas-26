@@ -1,5 +1,5 @@
 /**
- * "Merry Christmas" and the card's name in gold 3D letters at the foot of the tree, in Henny Penny
+ * "Merry X-mas!" and the card's name in gold 3D letters at the foot of the tree, in Henny Penny
  * like the printed card. The letters pop in one by one once the star is on, wave gently while the
  * tree is up, fade with it when the card is lost, and start over when the tree regrows.
  *
@@ -32,7 +32,7 @@ const TEXT = {
   /** Space between the widest branches and the letters, and between the card and the letters. */
   clearance: 0.14,
   lift: 0.03,
-  /** "Merry Christmas" over a name, the name, and "Merry Christmas" on its own. */
+  /** "Merry X-mas!" over a name, the name, and "Merry X-mas!" on its own. */
   firstLine: 0.1,
   name: 0.15,
   alone: 0.13,
@@ -62,10 +62,10 @@ export function letterProgress(clockMs: number, order: number, line: number): nu
   return clamp01((clockMs - letterStart(order, line)) / GREETING_TIMING.popMs)
 }
 
-/** The greeting's lines: "Merry Christmas", and the name under it when there is one. */
+/** The greeting's lines: "Merry X-mas!", and the name under it when there is one. */
 export function greetingLines(name: string | null): string[] {
   const n = name?.trim()
-  return n ? ['Merry Christmas', n] : ['Merry Christmas']
+  return n ? ['Merry X-mas!', n] : ['Merry X-mas!']
 }
 
 /** Characters the font can't draw (they are left out of the 3D text). */
@@ -117,7 +117,7 @@ export class GreetingText {
     this.setName(null)
   }
 
-  /** The name under "Merry Christmas" (null: just "Merry Christmas"). Letters already shown stay. */
+  /** The name under "Merry X-mas!" (null: just "Merry X-mas!"). Letters already shown stay. */
   setName(name: string | null) {
     const lines = greetingLines(name)
     const text = lines.join('\n')

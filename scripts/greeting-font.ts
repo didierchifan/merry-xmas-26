@@ -8,8 +8,8 @@
  * tests say so if one is missing).
  *
  * Henny Penny has no breve, so ă and Ă are made here: the font's a and A with a breve drawn to sit
- * where the font puts its circumflex on â and Â. (It has no ș or ț either; a name that needs one
- * stops the script with a message.)
+ * where the font puts its circumflex on â and Â. It has no ț either, so that is made from the font's
+ * t and its comma. (It has no ș, Ș or Ț; a name that needs one stops the script with a message.)
  *
  * The TrueType outlines are read here directly (cmap, glyf with composite glyphs, hmtx), so no font
  * tool needs installing.
@@ -240,7 +240,7 @@ function outline(c: Point[]): string[] {
 
 const glyphOf = readCmap()
 
-// ---- made here: ă and Ă ----------------------------------------------------------------------
+// ---- made here: ă, Ă and ț -------------------------------------------------------------------
 
 /** Twice the signed area: positive when the points run anticlockwise (y up). */
 const area2 = (c: Point[]) =>
@@ -286,8 +286,31 @@ function circumflexSpot(base: string, withCircumflex: string): { cx: number; top
   return { cx: (Math.min(...xs) + Math.max(...xs)) / 2, top: Math.max(...ys) - 20 }
 }
 
+/**
+ * A comma below a letter (ț): the font's own comma, a little smaller, centred under the letter's
+ * lowest point and just clear of it.
+ */
+function withCommaBelow(base: string): Point[][] {
+  const letter = contours(glyphOf(base.codePointAt(0)!))
+  const on = letter.flat().filter((q) => q.on)
+  const bottom = Math.min(...on.map((q) => q.y))
+  const foot = on.filter((q) => q.y < bottom + 40).map((q) => q.x)
+  const cx = (Math.min(...foot) + Math.max(...foot)) / 2
+  const comma = contours(glyphOf(0x2c))
+  const xs = comma.flat().map((q) => q.x)
+  const commaCx = (Math.min(...xs) + Math.max(...xs)) / 2
+  const commaTop = Math.max(...comma.flat().map((q) => q.y))
+  const scale = 0.78
+  const top = bottom - 120
+  const moved = comma.map((c) =>
+    c.map((q) => ({ x: cx + (q.x - commaCx) * scale, y: top + (q.y - commaTop) * scale, on: q.on })),
+  )
+  return [...letter, ...moved]
+}
+
 /** Characters the font lacks, built from ones it has. */
 const MADE: Record<string, { from: string; contours: () => Point[][] }> = {
+  ț: { from: 't', contours: () => withCommaBelow('t') },
   ă: {
     from: 'a',
     contours: () => {

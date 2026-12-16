@@ -62,7 +62,7 @@ export function createLanding(greeting: Greeting): Landing {
       </div>
     </div>`
   const q = <T extends Element>(sel: string) => el.querySelector(sel) as T
-  // One word a line, like the card's front: "Merry / Christmas!", or "Merry / Christmas, / <name>".
+  // One word a line, like the card's front: "Merry / X-mas!", or "Merry / X-mas, / <name>".
   const line = (text: string, className?: string) => {
     const span = document.createElement('span')
     span.textContent = text
@@ -70,8 +70,8 @@ export function createLanding(greeting: Greeting): Landing {
     return span
   }
   const lines = greeting.name
-    ? [line('Merry'), line('Christmas,'), line(greeting.name, 'name')]
-    : [line('Merry'), line('Christmas!')]
+    ? [line('Merry'), line('X-mas,'), line(greeting.name, 'name')]
+    : [line('Merry'), line('X-mas!')]
   // Spaces between the lines, so the heading reads as words when it's read out.
   q('h1').append(...lines.flatMap((l, i) => (i ? [' ', l] : [l])))
   const button = q<HTMLButtonElement>('.button')

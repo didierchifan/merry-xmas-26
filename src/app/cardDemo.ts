@@ -1,8 +1,8 @@
 /**
  * The greeting's card animation: card 01 as it's printed lies front up on a table, flips over, a
  * phone comes over it and finds the marker; then it turns back and starts again. What the phone
- * shows then is left for the real thing. Every card looks like this (only the number and the marker
- * differ, too small to tell here).
+ * shows then is left for the real thing. Every card looks like this: the fronts are all the same, and
+ * only the marker and the number on the back differ, too small to tell here.
  *
  * The faces are drawn from the same numbers as the print files (scripts/designs.ts,
  * scripts/designs/render.ts, scripts/print/faces.ts). The motion is CSS (style.css, "card demo"):
@@ -20,20 +20,23 @@ const H = CARD_HEIGHT_MM
 
 /** Corner radius of the white plates, the QR code's and the marker's (PLATE_RADIUS_MM in scripts/designs.ts). */
 const PLATE_RADIUS_MM = 1.5
-/** The front's frame and its QR code (QR_INSET_MM, QR_SIZE_MM, QR_QUIET_MODULES in scripts/print/faces.ts). */
+/**
+ * The cards' frame, which the back's number circle sits on, and the front's QR code (QR_INSET_MM,
+ * QR_SIZE_MM, QR_QUIET_MODULES in scripts/print/faces.ts).
+ */
 const MARGIN_MM = 4
 const QR_SIZE_MM = 22
 const QR_QUIET_MODULES = 4
-/** The card number's circle (NUMBER_RING_MM in scripts/designs/render.ts) and its 7.5 pt number. */
+/** The card number's circle on the back (NUMBER_RING_MM in scripts/designs/render.ts) and its 7.5 pt number. */
 const RING_MM = 5.6
 const RING_STROKE_MM = 0.2
 const NUMBER_SIZE_MM = (7.5 * 25.4) / 72
 /**
- * The headline, "Merry / Christmas!": its size and baselines as layoutCards() sets them on the final
+ * The headline, "Merry / X-mas!": its size and baselines as layoutCards() sets them on the final
  * front (print/designs-final.pdf), the wider line filling the card inside the margins.
  */
-const HEADLINE_SIZE_MM = 9.4
-const HEADLINE_BASELINES_MM = [19.3, 30.2]
+const HEADLINE_SIZE_MM = 14.05
+const HEADLINE_BASELINES_MM = [18.62, 34.78]
 
 /**
  * The final card's gradient, Aura's "Refract" (FINAL_GRADIENT in scripts/designs.ts), as style.css
@@ -91,16 +94,14 @@ function faceSvg(id: string, content: string): string {
   )
 }
 
-/** The front (print/designs-final.pdf): headline, the QR code on its plate, the card number in its circle. */
+/** The front (print/designs-final.pdf), the same on every card: the headline and the QR code on its plate. */
 function frontSvg(): string {
-  // Stacked from the bottom up, as layoutCards() does: the number's circle on the bottom margin, the
-  // plate the same distance above it.
+  // As layoutCards() stacks it: the plate as far from the bottom as from the sides.
   const plate = QR_SIZE_MM * (1 + (2 * QR_QUIET_MODULES) / cardQr.size)
   const px = (W - plate) / 2
-  const py = H - MARGIN_MM - RING_MM - MARGIN_MM - plate
+  const py = H - px - plate
   const quiet = (plate - QR_SIZE_MM) / 2
-  const cy = py + plate + MARGIN_MM + RING_MM / 2
-  const headline = ['Merry', 'Christmas!']
+  const headline = ['Merry', 'X-mas!']
     .map(
       (line, i) =>
         `<text x="${W / 2}" y="${HEADLINE_BASELINES_MM[i]}" text-anchor="middle" font-family="'Card Headline', serif" font-size="${HEADLINE_SIZE_MM}" fill="#fff">${line}</text>`,
@@ -110,21 +111,25 @@ function frontSvg(): string {
     'card-front',
     headline +
       `<rect x="${num(px)}" y="${num(py)}" width="${num(plate)}" height="${num(plate)}" rx="${PLATE_RADIUS_MM}" fill="#fff"/>` +
-      `<path transform="translate(${num(px + quiet)} ${num(py + quiet)}) scale(${num(QR_SIZE_MM / cardQr.size)})" d="${cardQr.path}" fill="#000"/>` +
-      `<circle cx="${W / 2}" cy="${num(cy)}" r="${num(RING_MM / 2 - RING_STROKE_MM / 2)}" fill="none" stroke="#fff" stroke-width="${RING_STROKE_MM}"/>` +
-      `<text x="${W / 2}" y="${num(cy)}" text-anchor="middle" dominant-baseline="central" font-family="'JetBrains Mono', monospace" font-weight="600" font-size="${num(NUMBER_SIZE_MM)}" fill="#fff">01</text>`,
+      `<path transform="translate(${num(px + quiet)} ${num(py + quiet)}) scale(${num(QR_SIZE_MM / cardQr.size)})" d="${cardQr.path}" fill="#000"/>`,
   )
 }
 
-/** The back (print/designs-final-back.pdf): the white plate and the marker on it, in the middle. */
+/**
+ * Card 01's back (print/designs-final-back.pdf): its marker on the white plate in the middle, and its
+ * number in a circle at the bottom, the circle on the margin.
+ */
 function backSvg(): string {
   const f = design.footprintMm
   const x = (W - f) / 2
   const y = (H - f) / 2
+  const cy = H - MARGIN_MM - RING_MM / 2
   return faceSvg(
     'card-back',
     `<rect x="${num(x)}" y="${num(y)}" width="${f}" height="${f}" rx="${PLATE_RADIUS_MM}" fill="#fff"/>` +
-      `<path d="${markerPathData(design, x + design.marginMm, y + design.marginMm)}" fill="#000"/>`,
+      `<path d="${markerPathData(design, x + design.marginMm, y + design.marginMm)}" fill="#000"/>` +
+      `<circle cx="${W / 2}" cy="${num(cy)}" r="${num(RING_MM / 2 - RING_STROKE_MM / 2)}" fill="none" stroke="#fff" stroke-width="${RING_STROKE_MM}"/>` +
+      `<text x="${W / 2}" y="${num(cy)}" text-anchor="middle" dominant-baseline="central" font-family="'JetBrains Mono', monospace" font-weight="600" font-size="${num(NUMBER_SIZE_MM)}" fill="#fff">01</text>`,
   )
 }
 

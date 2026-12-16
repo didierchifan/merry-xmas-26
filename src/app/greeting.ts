@@ -12,7 +12,7 @@ export interface CardGreeting {
 export interface Greeting {
   /** Null for the generic greeting (no id, or an id that isn't in cards.json). */
   name: string | null
-  /** "Merry Christmas, Alex" or "Merry Christmas". */
+  /** "Merry X-mas, Alex" or "Merry X-mas!". */
   title: string
   message: string
 }
@@ -33,8 +33,8 @@ export function parseCardGreeting(raw: unknown): CardGreeting | null {
 }
 
 export function greetingFor(card: CardGreeting | null): Greeting {
-  if (!card) return { name: null, title: 'Merry Christmas', message: GENERIC_MESSAGE }
-  return { name: card.name, title: `Merry Christmas, ${card.name}`, message: card.message ?? GENERIC_MESSAGE }
+  if (!card) return { name: null, title: 'Merry X-mas!', message: GENERIC_MESSAGE }
+  return { name: card.name, title: `Merry X-mas, ${card.name}`, message: card.message ?? GENERIC_MESSAGE }
 }
 
 /** Loads a card's greeting; null when it doesn't exist, the network fails or it takes too long. */

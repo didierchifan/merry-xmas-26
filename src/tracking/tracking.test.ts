@@ -212,7 +212,7 @@ describe('detector + pose on rendered frames', () => {
       return m ? `${markerNumber(m.markerIndex)} (${m.bitErrors} bit errors)` : 'not found'
     })
     expect(seen).toEqual(markers.map((_, i) => `${markerNumber(i)} (0 bit errors)`))
-  })
+  }, 20_000) // one rendered frame per card
 
   it('looks for one card only once told which', () => {
     const { gray } = scene({ distance: 0.3, tilt: 20, azimuth: 40 }, { marker: markers[6] })

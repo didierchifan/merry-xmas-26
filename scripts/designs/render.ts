@@ -1,8 +1,10 @@
 /**
- * HTML for the two passes of npm run designs:
+ * HTML for the passes of npm run designs:
  *   1. backgroundHtml: one Aura gradient, drawn the way Aura draws it full screen, to be screenshotted
  *      at print resolution (blur and blend modes don't survive a PDF export as vectors).
- *   2. cardsHtml: every card as a PDF page at card size: the screenshot, then vector text and QR code.
+ *   2. cardsHtml: every card front as a PDF page at card size: the screenshot, then vector text and
+ *      QR code. backsHtml: the same for the backs, with each card's marker and number.
+ * The A4 print sheets (sheet.ts) then reuse the faces these laid out, with OVERLAY_CSS.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -93,8 +95,58 @@ export function cardFonts(): CardFonts {
  * The card number's circle: outside diameter, and its gap to the steps or (unless the card is a
  * stack) the QR plate, in mm.
  */
-const NUMBER_RING_MM = 5.6
+export const NUMBER_RING_MM = 5.6
 const NUMBER_RING_GAP_MM = 2.5
+/** The circle's outline, in mm. */
+const NUMBER_STROKE_MM = 0.2
+
+/** Styles for a card face's SVG overlay (class "overlay"), on its own page or on a print sheet. */
+export const OVERLAY_CSS = `.overlay text { font-synthesis: none }
+.headline { fill: var(--headline-ink); font-family: 'Card Headline', fantasy, cursive; font-weight: 400 }
+.step, .number { fill: var(--ink); font-family: 'Card Mono', ui-monospace, monospace }
+.step { font-weight: 500 }
+.number { font-weight: 600 }
+.number-ring { fill: none; stroke: var(--ink) }`
+
+/**
+ * Browser-side helpers for the layout scripts: glyph extents from a canvas, setting rounded
+ * attributes, and the card number centred in its circle by its glyphs' outline (so "01" looks
+ * centred, not its advance width).
+ */
+const LAYOUT_HELPERS = `
+const MONO = "'Card Mono'"
+const PT = 25.4 / 72
+const NUMBER_SIZE = 7.5 * PT // card number: 7.5 pt
+const RING = ${NUMBER_RING_MM} // card number circle, outside diameter in mm
+const STROKE = ${NUMBER_STROKE_MM} // circle outline, mm
+
+const ctx = document.createElement('canvas').getContext('2d')
+/** Glyph outline extents of a string, per 1 unit of font size. */
+function ink(text, family, weight) {
+  ctx.font = weight + ' 100px ' + family
+  const m = ctx.measureText(text)
+  return {
+    left: m.actualBoundingBoxLeft / 100,
+    right: m.actualBoundingBoxRight / 100,
+    ascent: m.actualBoundingBoxAscent / 100,
+    descent: m.actualBoundingBoxDescent / 100,
+  }
+}
+function set(el, attrs) {
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, typeof v === 'number' ? +v.toFixed(4) : v)
+}
+/** Draws a card's number circle centred on ring.cx, ring.cy, with its number in the middle. */
+function placeNumber(card, ring) {
+  set(card.querySelector('.number-ring'), { cx: ring.cx, cy: ring.cy, r: RING / 2 - STROKE / 2, 'stroke-width': STROKE })
+  const num = card.querySelector('.number')
+  const ni = ink(num.textContent, MONO, 600)
+  set(num, {
+    'font-size': NUMBER_SIZE,
+    x: ring.cx - ((ni.right - ni.left) / 2) * NUMBER_SIZE,
+    y: ring.cy + ((ni.ascent - ni.descent) / 2) * NUMBER_SIZE,
+  })
+}
+`
 
 export interface CardPage {
   /** Background screenshot, as a file: URL. */
@@ -129,8 +181,9 @@ export interface CardLayout {
   /**
    * Stack the headline, the plate and the card number (`number: under-plate`) in one column, from
    * the bottom up: the number's circle on the bottom margin, the plate the same distance above it,
-   * and the headline centred between the plate and the top of the card. Without it, the headline
-   * starts on the top margin and the plate stays where `plate` puts it.
+   * and the headline centred between the plate and the top of the card. With no number, the plate
+   * is as far from the bottom as from the sides. Without `stack`, the headline starts on the top
+   * margin and the plate stays where `plate` puts it.
    */
   stack?: boolean
   /** Where the steps go; leave it out for a card without them. */
@@ -142,70 +195,51 @@ export interface CardLayout {
     /** The steps must end left of this. */
     maxRightMm: number
   }
-  /** The card number's circle: just above the steps on their left edge, or centred under the plate. */
-  number: { at: 'above-steps' } | { at: 'under-plate' }
+  /**
+   * The card number's circle: just above the steps on their left edge, or centred under the plate.
+   * Leave it out for a front without the number (the final cards have it on the back).
+   */
+  number?: { at: 'above-steps' } | { at: 'under-plate' }
+}
+
+export interface BackPage {
+  /** Background screenshot, as a file: URL. */
+  background: string
+  /** The marker's white plate and the marker on it, SVG elements in mm on the card. */
+  marker: string
+  /** The card number, already escaped, and the colour of it and its circle. */
+  number: string
+  ink: string
+  label: string
 }
 
 /**
- * A single card page without text: the background screenshot with an SVG in mm over it (the card
- * back). Printed like cardsHtml's pages, with no layout step.
+ * A card page per face: the background screenshot, its overlay SVG in mm over it, and `script` to
+ * lay the overlays out before printing.
  */
-export function plainCardHtml(
+function facePagesHtml(
   title: string,
+  fontsCss: string,
   widthMm: number,
   heightMm: number,
-  background: string,
-  svg: string,
+  faces: { background: string; label: string; style: string; svg: string }[],
+  script: string,
 ): string {
   const W = widthMm
   const H = heightMm
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>${title}</title><style>
-@page { size: ${W}mm ${H}mm; margin: 0 }
-html, body { margin: 0; padding: 0; background: #000 }
-.card {
-  position: relative; width: ${W}mm; height: ${H}mm; overflow: hidden;
-  -webkit-print-color-adjust: exact; print-color-adjust: exact;
-}
-.bg, .overlay { position: absolute; left: 0; top: 0; display: block }
-.bg { width: 100%; height: 100% }
-</style></head><body>
-<section class="card" aria-label="${title}">
-  <img class="bg" src="${background}" alt="">
-  <svg class="overlay" xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}">${svg}</svg>
-</section>
-</body></html>`
-}
-
-/**
- * Each card's text, number and QR code are one SVG in mm, laid out by layoutCards() from the glyphs'
- * measured outlines (not line boxes, and with nothing snapped to CSS pixels):
- * - the headline's widest line spans the card with the same margin left, right and above its
- *   glyphs; each line is centred;
- * - the steps ("1. Scan QR"…), if the layout has them, are set at a normal line spacing, ending on
- *   `steps.baselineMm`;
- * - the card number sits in a small circle: just above the steps with its left edge on theirs, or
- *   centred under the QR code;
- * - on a stacked card, the QR code is moved to halfway between the headline and the card number.
- */
-export function cardsHtml(title: string, fonts: CardFonts, layout: CardLayout, pages: CardPage[]): string {
-  const { widthMm: W, heightMm: H } = layout
-  const body = pages
+  const body = faces
     .map(
-      (p) => `<section class="card" aria-label="${p.label}">
-  <img class="bg" src="${p.background}" alt="">
-  <svg class="overlay" xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}" style="--headline-ink:${p.headlineInk}; --ink:${p.ink}">
-    ${p.headline.map((l) => `<text class="headline">${l}</text>`).join('\n    ')}
-    ${layout.steps ? p.steps.map((s, i) => `<text class="step">${i + 1}. ${s}</text>`).join('\n    ') : ''}
-    <circle class="number-ring"/><text class="number">${p.number}</text>
-    ${p.qr}
+      (f) => `<section class="card" aria-label="${f.label}">
+  <img class="bg" src="${f.background}" alt="">
+  <svg class="overlay" xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}" style="${f.style}">
+    ${f.svg}
   </svg>
 </section>`,
     )
     .join('\n')
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${title}</title><style>
-${fonts.css}
+${fontsCss}
 @page { size: ${W}mm ${H}mm; margin: 0 }
 html, body { margin: 0; padding: 0; background: #000 }
 .card {
@@ -215,41 +249,90 @@ html, body { margin: 0; padding: 0; background: #000 }
 .card:last-child { break-after: auto }
 .bg, .overlay { position: absolute; left: 0; top: 0; display: block }
 .bg { width: 100%; height: 100% }
-.overlay text { font-synthesis: none }
-.headline { fill: var(--headline-ink); font-family: 'Card Headline', fantasy, cursive; font-weight: 400 }
-.step, .number { fill: var(--ink); font-family: 'Card Mono', ui-monospace, monospace }
-.step { font-weight: 500 }
-.number { font-weight: 600 }
-.number-ring { fill: none; stroke: var(--ink) }
+${OVERLAY_CSS}
 </style></head><body>
 ${body}
 <script>
-const L = ${JSON.stringify(layout)}
-const HEADLINE = "'Card Headline'", MONO = "'Card Mono'"
-const PT = 25.4 / 72
+${LAYOUT_HELPERS}
+${script}
+</script>
+</body></html>`
+}
+
+/**
+ * The card backs, one page each: the marker on its white plate (`marker`, placed by the caller) and
+ * the card number in its circle, centred at the bottom with the circle's bottom on `marginMm` (where
+ * the fronts of the 30 designs have it). layoutBacks() centres each number in its circle.
+ */
+export function backsHtml(
+  title: string,
+  fonts: CardFonts,
+  layout: { widthMm: number; heightMm: number; marginMm: number },
+  pages: BackPage[],
+): string {
+  const { widthMm: W, heightMm: H, marginMm } = layout
+  const ring = { cx: W / 2, cy: H - marginMm - NUMBER_RING_MM / 2 }
+  return facePagesHtml(
+    title,
+    fonts.css,
+    W,
+    H,
+    pages.map((p) => ({
+      background: p.background,
+      label: p.label,
+      style: `--ink:${p.ink}`,
+      svg: `${p.marker}\n    <circle class="number-ring"/><text class="number">${p.number}</text>`,
+    })),
+    `window.layoutBacks = async () => {
+  await document.fonts.load('600 10px ' + MONO)
+  await document.fonts.ready
+  for (const card of document.querySelectorAll('.overlay')) placeNumber(card, ${JSON.stringify(ring)})
+  return true
+}`,
+  )
+}
+
+/** Where backsHtml puts the number's circle: its top edge, in mm from the top of the card. */
+export function backNumberTopMm(heightMm: number, marginMm: number): number {
+  return heightMm - marginMm - NUMBER_RING_MM
+}
+
+/**
+ * Each card's text, number and QR code are one SVG in mm, laid out by layoutCards() from the glyphs'
+ * measured outlines (not line boxes, and with nothing snapped to CSS pixels):
+ * - the headline's widest line spans the card with the same margin left, right and above its
+ *   glyphs; each line is centred;
+ * - the steps ("1. Scan QR"…), if the layout has them, are set at a normal line spacing, ending on
+ *   `steps.baselineMm`;
+ * - the card number, if the layout has it, sits in a small circle: just above the steps with its
+ *   left edge on theirs, or centred under the QR code;
+ * - on a stacked card, the QR code is moved to halfway between the headline and the card number, or
+ *   with no number, as far above the bottom edge as it is from the sides.
+ */
+export function cardsHtml(title: string, fonts: CardFonts, layout: CardLayout, pages: CardPage[]): string {
+  const { widthMm: W, heightMm: H } = layout
+  return facePagesHtml(
+    title,
+    fonts.css,
+    W,
+    H,
+    pages.map((p) => ({
+      background: p.background,
+      label: p.label,
+      style: `--headline-ink:${p.headlineInk}; --ink:${p.ink}`,
+      svg: [
+        ...p.headline.map((l) => `<text class="headline">${l}</text>`),
+        ...(layout.steps ? p.steps.map((s, i) => `<text class="step">${i + 1}. ${s}</text>`) : []),
+        ...(layout.number ? [`<circle class="number-ring"/><text class="number">${p.number}</text>`] : []),
+        p.qr,
+      ].join('\n    '),
+    })),
+    `const L = ${JSON.stringify(layout)}
+const HEADLINE = "'Card Headline'"
 const HEADLINE_LINE = 1.15 // headline: baseline to baseline, × its size
 const STEP_SIZE = 7 * PT // steps: 7 pt
 const STEP_LINE = 1.5 // steps: baseline to baseline, × their size
-const NUMBER_SIZE = 7.5 * PT // card number: 7.5 pt
-const RING = ${NUMBER_RING_MM} // card number circle, outside diameter in mm
 const RING_GAP = ${NUMBER_RING_GAP_MM} // card number circle to the first step's capitals, mm
-const STROKE = 0.2 // circle outline, mm
-
-const ctx = document.createElement('canvas').getContext('2d')
-/** Glyph outline extents of a string, per 1 unit of font size. */
-function ink(text, family, weight) {
-  ctx.font = weight + ' 100px ' + family
-  const m = ctx.measureText(text)
-  return {
-    left: m.actualBoundingBoxLeft / 100,
-    right: m.actualBoundingBoxRight / 100,
-    ascent: m.actualBoundingBoxAscent / 100,
-    descent: m.actualBoundingBoxDescent / 100,
-  }
-}
-function set(el, attrs) {
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, typeof v === 'number' ? +v.toFixed(4) : v)
-}
 
 window.layoutCards = async () => {
   await Promise.all(['400 10px ' + HEADLINE, '500 10px ' + MONO, '600 10px ' + MONO].map((f) => document.fonts.load(f)))
@@ -270,9 +353,12 @@ window.layoutCards = async () => {
     let p = L.plate
     let ringGap = RING_GAP
     if (L.stack) {
-      if (L.number.at !== 'under-plate') throw new Error('a stacked card has its number under the plate')
+      if (L.number && L.number.at !== 'under-plate') throw new Error('a stacked card has its number under the plate')
       ringGap = L.marginMm
-      p = { ...p, y: L.heightMm - L.marginMm - RING - ringGap - p.h }
+      // Under the plate: the number's circle on the bottom margin, or, with no number, as much card as
+      // beside the plate.
+      const below = L.number ? L.marginMm + RING + ringGap : p.x
+      p = { ...p, y: L.heightMm - below - p.h }
       top = (p.y - headHeight) / 2
       if (top < L.marginMm) problems.add('the headline crosses the top margin')
       set(card.querySelector('.qr'), { transform: 'translate(0 ' + +(p.y - L.plate.y).toFixed(4) + ')' })
@@ -299,25 +385,19 @@ window.layoutCards = async () => {
       if (block.capTop < headBottom + L.gapMm) problems.add('the steps run into the headline')
     }
 
-    let ring
-    if (L.number.at === 'under-plate') ring = { cx: p.x + p.w / 2, cy: p.y + p.h + ringGap + RING / 2 }
-    else if (block) ring = { cx: block.left + RING / 2, cy: block.capTop - RING_GAP - RING / 2 }
-    else throw new Error('the card number goes above the steps, but the card has no steps')
-    if (ring.cy - RING / 2 < headBottom + L.gapMm) problems.add('the card number runs into the headline')
-    if (ring.cy + RING / 2 > L.heightMm - L.marginMm) problems.add('the card number crosses the bottom margin')
-    set(card.querySelector('.number-ring'), { ...ring, r: RING / 2 - STROKE / 2, 'stroke-width': STROKE })
-    const num = card.querySelector('.number')
-    const ni = ink(num.textContent, MONO, 600)
-    set(num, {
-      'font-size': NUMBER_SIZE,
-      x: ring.cx - ((ni.right - ni.left) / 2) * NUMBER_SIZE,
-      y: ring.cy + ((ni.ascent - ni.descent) / 2) * NUMBER_SIZE,
-    })
+    if (L.number) {
+      let ring
+      if (L.number.at === 'under-plate') ring = { cx: p.x + p.w / 2, cy: p.y + p.h + ringGap + RING / 2 }
+      else if (block) ring = { cx: block.left + RING / 2, cy: block.capTop - RING_GAP - RING / 2 }
+      else throw new Error('the card number goes above the steps, but the card has no steps')
+      if (ring.cy - RING / 2 < headBottom + L.gapMm) problems.add('the card number runs into the headline')
+      if (ring.cy + RING / 2 > L.heightMm - L.marginMm) problems.add('the card number crosses the bottom margin')
+      placeNumber(card, ring)
+    }
     return hs
   })
   const pt = (mm) => Math.round((mm / PT) * 100) / 100
   return { headlines: headlineSizes.map(pt), steps: L.steps ? pt(s) : null, problems: [...problems] }
-}
-</script>
-</body></html>`
+}`,
+  )
 }

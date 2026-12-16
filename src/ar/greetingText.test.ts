@@ -34,15 +34,15 @@ const shownLetters = (g: GreetingText) => {
 describe('greeting font', () => {
   it('can draw every name in cards.json (else run npm run greeting-font)', () => {
     for (const card of cards.cards) expect(missingGlyphs(card.name), card.name).toEqual([])
-    expect(missingGlyphs('Merry Christmas')).toEqual([])
+    expect(missingGlyphs('Merry X-mas!')).toEqual([])
   })
 })
 
 describe('greeting lines', () => {
-  it('puts the name under "Merry Christmas"', () => {
-    expect(greetingLines('Cătă')).toEqual(['Merry Christmas', 'Cătă'])
-    expect(greetingLines(null)).toEqual(['Merry Christmas'])
-    expect(greetingLines('  ')).toEqual(['Merry Christmas'])
+  it('puts the name under "Merry X-mas!"', () => {
+    expect(greetingLines('Cătă')).toEqual(['Merry X-mas!', 'Cătă'])
+    expect(greetingLines(null)).toEqual(['Merry X-mas!'])
+    expect(greetingLines('  ')).toEqual(['Merry X-mas!'])
   })
 })
 
@@ -72,7 +72,7 @@ describe('GreetingText', () => {
     g.update(16 + fourth + 1, state({ grow: 0.95 }), camera)
     expect(shownLetters(g)).toBe(4)
     for (let t = 200; t < 3000; t += 50) g.update(t, state({ phase: 'grown', grow: 1 }), camera)
-    expect(shownLetters(g)).toBe('MerryChristmasBog'.length)
+    expect(shownLetters(g)).toBe('MerryX-mas!Bog'.length)
   })
 
   it('starts over when the tree regrows', () => {
@@ -87,12 +87,12 @@ describe('GreetingText', () => {
   it('keeps the letters on screen when the name arrives late, and adds the name', () => {
     const g = new GreetingText()
     for (let t = 0; t < 3000; t += 50) g.update(t, state({ phase: 'grown', grow: 1 }), camera)
-    expect(shownLetters(g)).toBe('MerryChristmas'.length)
+    expect(shownLetters(g)).toBe('MerryX-mas!'.length)
     g.setName('Ali')
     g.update(2960, state({ phase: 'grown', grow: 1 }), camera)
-    expect(shownLetters(g)).toBe('MerryChristmas'.length + 1)
+    expect(shownLetters(g)).toBe('MerryX-mas!'.length + 1)
     for (let t = 3100; t < 5000; t += 50) g.update(t, state({ phase: 'grown', grow: 1 }), camera)
-    expect(shownLetters(g)).toBe('MerryChristmasAli'.length)
+    expect(shownLetters(g)).toBe('MerryX-mas!Ali'.length)
   })
 
   it('turns to face the camera', () => {

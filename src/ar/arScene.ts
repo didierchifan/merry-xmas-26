@@ -14,7 +14,7 @@
  *   └── treeRoot   rotation.x = π/2 (tree +Y = marker normal), at TREE_ORIGIN_MM, scale = height
  *       ├── tree      TreeView
  *       ├── snow      instanced sprites falling in a cylinder above the card
- *       └── greeting  "Merry Christmas" and the name in 3D letters at the tree's foot, facing the
+ *       └── greeting  "Merry X-mas!" and the name in 3D letters at the tree's foot, facing the
  *                     phone (greetingText.ts)
  *
  * The canvas is transparent; the page draws the camera frame underneath, from the same tracker
@@ -303,7 +303,7 @@ export class ARScene {
     return performance.now() - t0
   }
 
-  /** The name under "Merry Christmas" in 3D, or null for just "Merry Christmas". */
+  /** The name under "Merry X-mas!" in 3D, or null for just "Merry X-mas!". */
   setGreetingName(name: string | null) {
     this.greeting.setName(name)
   }

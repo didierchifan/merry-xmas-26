@@ -1,15 +1,17 @@
 /**
  * npm run designs
- * Writes card fronts, one per page at card size, with "Merry Christmas!" in Henny Penny, the card's
- * number (01, 02…, in a circle, JetBrains Mono) and the QR code:
- *   print/designs-final.pdf      the final fronts: one per card in cards.json, in the portrait
- *                                layout, all on the FINAL_GRADIENT
- *   print/designs-final-back.pdf the back, the same for every card: the FINAL_GRADIENT with a white
- *                                plate centred on it, the size of the marker's footprint, for the
- *                                marker sticker
- *   print/markers-a4.pdf         the marker stickers, one per card, 30 to an A4 page: each with its
- *                                card number and name, to cut out and stick on the plate
- * and the 30 designs they were chosen from, each on a different Aura gradient:
+ * Writes the final card, both faces on the FINAL_GRADIENT, at card size with no bleed:
+ *   print/designs-final.pdf      the front, the same on every card: "Merry X-mas!" in Henny Penny and
+ *                                the QR code
+ *   print/designs-final-back.pdf the backs, one per card in cards.json: the card's own AR marker on a
+ *                                white plate in the middle, and its number (01, 02…, in a circle,
+ *                                JetBrains Mono) at the bottom
+ * the same cards laid out to print on both sides of A4 and cut on a plotter-cutter (duplex.ts):
+ *   print/designs-final-a4.pdf   per sheet, a page of fronts and a page of the backs behind them
+ *                                (flip on the long edge), 6 cards a sheet with 3 mm bleed; each of
+ *                                cards.json's "printGroups" starts a new sheet under its title
+ *   print/designs-final-a4-cut.svg  the cut lines for those fronts, the same on every sheet
+ * and the 30 designs the final one was chosen from, each on a different Aura gradient, numbered:
  *   print/designs-landscape.pdf  85.6 × 54 mm: the four steps bottom left with the number above
  *                                them, the QR code bottom right
  *   print/designs-portrait.pdf   54 × 85.6 mm, no steps: the number at the bottom, the QR code just
@@ -17,30 +19,48 @@
  *
  * Needs a local Chrome (or Chromium; set CHROME_PATH to use another one). The gradients rely on CSS
  * blur and blend modes, so Chrome draws each one and the screenshot goes into the PDF at 600 dpi;
- * the text and QR code stay vector.
+ * the text, QR code and markers stay vector.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { CARD_HEIGHT_MM, CARD_WIDTH_MM } from '../src/card/geometry.ts'
-import { CardsFileError, parseCardsFile } from '../src/cards.ts'
+import {
+  CARD_CORNER_RADIUS_MM,
+  CARD_HEIGHT_MM,
+  CARD_WIDTH_MM,
+  MARKER_CENTER_ON_BACK_MM,
+} from '../src/card/geometry.ts'
+import { CardsFileError, parseCardsFile, type CardEntry, type PrintGroup } from '../src/cards.ts'
 import {
   analyzeMarkerSet,
+  cardMarkerIndex,
   MarkerDesignError,
   markerNumber,
+  markerPathData,
   parseMarkerSet,
   type MarkerSet,
 } from '../src/marker/design.ts'
 import { Browser, findChrome } from './designs/chrome.ts'
+import {
+  A4_MM,
+  cutSvg,
+  duplexHtml,
+  duplexPages,
+  planSheets,
+  sheetGeometry,
+  type SheetFace,
+} from './designs/duplex.ts'
 import { GRADIENTS, type AuraGradient } from './designs/gradients.ts'
-import { A4_MM, markerSheet, sheetHtml } from './designs/markerSheet.ts'
 import {
   BACKGROUND_CSS_LONG_SIDE,
   backgroundHtml,
+  backNumberTopMm,
+  backsHtml,
   cardFonts,
   cardsHtml,
-  plainCardHtml,
+  OVERLAY_CSS,
+  type BackPage,
   type CardLayout,
   type CardPage,
 } from './designs/render.ts'
@@ -52,9 +72,12 @@ import { encodeQr, qrRects } from './print/qr.ts'
 const BACKGROUND_DPI = 600
 const JPEG_QUALITY = 92
 
-const HEADLINE = 'Merry Christmas!'
+const HEADLINE = 'Merry X-mas!'
 const STEPS = ['Scan QR', 'Give camera permission', 'Flip the card', 'Point the camera']
-/** Printed in a small circle: 01, 02… in page order; also the card's marker number (and id). */
+/**
+ * Printed in a small circle: on the 30 designs, 01, 02… in page order; on the final cards, the
+ * card's id, which is its marker's number.
+ */
 const cardNumber = markerNumber
 
 /**
@@ -154,20 +177,20 @@ const finalDesign =
   fail(`designs: FINAL_GRADIENT "${FINAL_GRADIENT}" is not in DESIGNS`)
 
 let baseUrl: string
-/** Names by card number ("01" → "Deli"), for the marker sheet. */
-let names: Map<string, string>
-/** How many final fronts to print, numbered 01, 02…: one per card. */
-let finalCards: number
+/** The final cards to print, in cards.json's order: a back each, numbered with its id. */
+let cards: CardEntry[]
+/** Groups of cards that each start a new A4 sheet under a title, by card id. */
+let printGroups: PrintGroup[]
 try {
   const cardsFile = parseCardsFile(JSON.parse(readFileSync(join(root, 'cards.json'), 'utf8')))
   baseUrl = cardsFile.baseUrl
-  names = new Map(cardsFile.cards.map((c) => [c.id, c.name]))
-  finalCards = cardsFile.cards.length
+  cards = cardsFile.cards
+  printGroups = cardsFile.printGroups
 } catch (err) {
   if (err instanceof CardsFileError) fail(`cards.json\n  - ${err.problems.join('\n  - ')}`)
   fail(`Could not read cards.json: ${(err as Error).message}`)
 }
-/** The card markers, one per card (marker/marker.json): for the back plate and the sticker sheet. */
+/** The card markers, one per card (marker/marker.json), for the backs. */
 let markers: MarkerSet
 try {
   markers = parseMarkerSet(JSON.parse(readFileSync(join(root, 'marker/marker.json'), 'utf8')))
@@ -178,10 +201,15 @@ try {
   if (err instanceof MarkerDesignError) fail(`marker/marker.json\n  - ${err.problems.join('\n  - ')}`)
   fail(`Could not read marker/marker.json: ${(err as Error).message}`)
 }
+// Each card's id is its marker's number (01, 02…): that's how the app knows whose card it sees.
+const unmatched = cards.filter((c) => cardMarkerIndex(c.id, markers.markers.length) === null)
+if (unmatched.length)
+  fail(
+    `cards.json: ${unmatched.map((c) => `"${c.id}"`).join(', ')}: each card's id must be its marker's number, 01 to ${markerNumber(markers.markers.length - 1)} (marker/marker.json has ${markers.markers.length} markers)`,
+  )
 /**
- * White plate on the back for the marker sticker: the markers' footprint (the black square plus
- * its white margin), so the plate gives the tracker its margin even if the sticker is only the
- * black square.
+ * White plate on the back under the marker: the markers' footprint (the black square plus its white
+ * margin), which the tracker needs to find the square's edge against the gradient.
  */
 const BACK_PLATE_MM = markers.footprintMm
 if (BACK_PLATE_MM > CARD_WIDTH_MM)
@@ -226,7 +254,8 @@ interface Variant {
 const LONG_MM = Math.max(CARD_WIDTH_MM, CARD_HEIGHT_MM)
 const SHORT_MM = Math.min(CARD_WIDTH_MM, CARD_HEIGHT_MM)
 
-function variant(name: Variant['name']): Variant {
+/** The layout in `name`'s orientation; the final front has no card number (it's on the back). */
+function variant(name: Variant['name'], { number = true } = {}): Variant {
   if (name === 'landscape') {
     // QR code bottom right, inset like the print-shop fronts (npm run cards); steps bottom left,
     // ending level with the plate's bottom edge.
@@ -252,8 +281,8 @@ function variant(name: Variant['name']): Variant {
       },
     }
   }
-  // No steps: one centred column, the headline on two lines at the top, the card number at the
-  // bottom, and the QR code centred between them. layoutCards() works out the plate's y.
+  // No steps: one centred column, the headline on two lines at the top, the card number (if any) at
+  // the bottom, and the QR code centred between them. layoutCards() works out the plate's y.
   const W = SHORT_MM
   const H = LONG_MM
   const plate = { x: (W - plateSize) / 2, y: 0, w: plateSize, h: plateSize }
@@ -269,7 +298,7 @@ function variant(name: Variant['name']): Variant {
       gapMm: GAP_MM,
       plate,
       stack: true,
-      number: { at: 'under-plate' },
+      ...(number ? { number: { at: 'under-plate' } as const } : {}),
     },
   }
 }
@@ -281,19 +310,21 @@ function qrMarkup(plate: CardLayout['plate']): string {
   return `<g class="qr" aria-label="QR code: ${escapeXml(qrUrl)}"><rect x="${r(plate.x)}" y="${r(plate.y)}" width="${r(plate.w)}" height="${r(plate.h)}" rx="${PLATE_RADIUS_MM}" fill="#fff"/><path fill="#000" shape-rendering="crispEdges" d="${modules.map((m) => `M${r(m.x)} ${r(m.y)}h${r(m.w)}v${r(m.h)}h${r(-m.w)}z`).join('')}"/></g>`
 }
 
-/** One PDF: a layout, and the design of each card in it, in page order. */
+/** One PDF of fronts: a layout, and the design of each card in it, in page order. */
 interface Output {
   file: string
   title: string
   variant: Variant
   cards: (typeof designs)[number][]
 }
+/** The final front, the same on every card: printed once, and on every slot of the A4 sheets. */
+const FINAL_FRONT = 'designs-final.pdf'
 const outputs: Output[] = [
   {
-    file: 'designs-final.pdf',
-    title: 'card fronts',
-    variant: variant('portrait'),
-    cards: Array.from({ length: finalCards }, () => finalDesign),
+    file: FINAL_FRONT,
+    title: 'card front',
+    variant: variant('portrait', { number: false }),
+    cards: [finalDesign],
   },
   {
     file: 'designs-landscape.pdf',
@@ -311,8 +342,9 @@ const outputs: Output[] = [
 
 // Render
 mkdirSync(join(root, 'print'), { recursive: true })
-// designs.pdf was the landscape file before there were two orientations.
-rmSync(join(root, 'print', 'designs.pdf'), { force: true })
+// Files this script no longer writes: designs.pdf was the landscape file before there were two
+// orientations, markers-a4.pdf the marker stickers before the markers were printed on the backs.
+for (const old of ['designs.pdf', 'markers-a4.pdf']) rmSync(join(root, 'print', old), { force: true })
 const work = mkdtempSync(join(tmpdir(), 'mcar-designs-'))
 const browser = await Browser.launch(chrome)
 try {
@@ -378,16 +410,25 @@ try {
   }
   const mb = (path: string) => `${(statSync(path).size / 1024 / 1024).toFixed(1)} MB`
 
+  /** The overlays of the faces on the loaded page, as layout left them, for the A4 sheets. */
+  const laidOutFaces = (background: string) =>
+    page
+      .evaluate<{ style: string; svg: string }[]>(
+        `[...document.querySelectorAll('.overlay')].map((s) => ({ style: s.getAttribute('style') ?? '', svg: s.innerHTML }))`,
+      )
+      .then((faces) => faces.map((f): SheetFace => ({ background, ...f })))
+  let frontFace: SheetFace | undefined
+
   for (const out of outputs) {
-    const { variant: v, cards } = out
+    const { variant: v, cards: designsInFile } = out
     const { widthMm: W, heightMm: H } = v
     await drawBackgrounds(
       v,
-      cards.map((c) => c.gradient),
+      designsInFile.map((c) => c.gradient),
     )
 
     const qrSvg = qrMarkup(v.layout.plate)
-    const pages: CardPage[] = cards.map(({ gradient, headlineInk }, i) => ({
+    const pages: CardPage[] = designsInFile.map(({ gradient, headlineInk }, i) => ({
       background: backgrounds.get(bgKey(v, gradient))!,
       headline: v.headline.map(escapeXml),
       number: cardNumber(i),
@@ -395,10 +436,10 @@ try {
       headlineInk: headlineInk ?? '#ffffff',
       ink: '#ffffff',
       qr: qrSvg,
-      label: escapeXml(`${cardNumber(i)}, ${gradient.name}: ${HEADLINE}`),
+      label: escapeXml(`${v.layout.number ? `${cardNumber(i)}, ` : ''}${gradient.name}: ${HEADLINE}`),
     }))
     const cardsPath = join(work, out.file.replace(/\.pdf$/, '.html'))
-    writeFileSync(cardsPath, cardsHtml(`Merry Christmas AR: ${out.title}`, fonts, v.layout, pages))
+    writeFileSync(cardsPath, cardsHtml(`Merry X-mas AR: ${out.title}`, fonts, v.layout, pages))
     await page.goto(pathToFileURL(cardsPath).href)
     const sizes = await page.evaluate<{
       headlines: number[]
@@ -406,74 +447,119 @@ try {
       problems: string[]
     }>('layoutCards()')
     warnings.push(...sizes.problems.map((p) => `${out.file}: ${p}`))
-    const outPath = await savePdf(out.file, W, H, cards.length)
+    if (out.file === FINAL_FRONT) frontFace = (await laidOutFaces(pages[0]!.background))[0]
+    const outPath = await savePdf(out.file, W, H, designsInFile.length)
 
-    const gradientCount = new Set(cards.map((c) => c.gradient)).size
+    const gradientCount = new Set(designsInFile.map((c) => c.gradient)).size
     const headlineSizes = [...new Set(sizes.headlines)].join(', ')
+    const count = designsInFile.length
     console.log(
-      `${rel(outPath)}: ${cards.length} cards, ${v.name} ${W} × ${H} mm, ` +
-        (gradientCount === 1 ? cards[0]!.gradient.name : `${gradientCount} gradients`) +
+      `${rel(outPath)}: ${count === 1 ? '1 card' : `${count} cards`}, ${v.name} ${W} × ${H} mm, ` +
+        (gradientCount === 1 ? designsInFile[0]!.gradient.name : `${gradientCount} gradients`) +
         `, headline ${headlineSizes} pt` +
         (sizes.steps === null ? ', no steps' : `, steps ${sizes.steps} pt`) +
         `, ${mb(outPath)}`,
     )
   }
 
-  // The final back, the same on every card: the final gradient with a white plate centred on the
-  // card for the marker sticker.
+  // The final backs, one per card: the final gradient, the card's own marker on its white plate where
+  // the AR scene expects it (MARKER_CENTER_ON_BACK_MM, the middle), and the card's number at the
+  // bottom, where the fronts of the 30 designs have it.
+  let backFaces: SheetFace[]
   {
-    const v = variant('portrait')
+    const v = variant('portrait', { number: false })
     const { widthMm: W, heightMm: H } = v
     await drawBackgrounds(v, [finalDesign.gradient])
+    const background = backgrounds.get(bgKey(v, finalDesign.gradient))!
     const plate = {
-      x: (W - BACK_PLATE_MM) / 2,
-      y: (H - BACK_PLATE_MM) / 2,
+      x: MARKER_CENTER_ON_BACK_MM.x - BACK_PLATE_MM / 2,
+      y: MARKER_CENTER_ON_BACK_MM.y - BACK_PLATE_MM / 2,
       w: BACK_PLATE_MM,
       h: BACK_PLATE_MM,
     }
+    const numberGap = backNumberTopMm(H, MARGIN_MM) - (plate.y + plate.h)
+    if (numberGap < GAP_MM)
+      fail(`the card number on the back comes within ${numberGap.toFixed(1)} mm of the marker's white plate`)
     const r = (n: number) => +n.toFixed(4)
-    const svg = `<rect class="marker-plate" x="${r(plate.x)}" y="${r(plate.y)}" width="${r(plate.w)}" height="${r(plate.h)}" rx="${PLATE_RADIUS_MM}" fill="#fff"/>`
+    const pages: BackPage[] = cards.map((card) => {
+      const marker = markers.markers[cardMarkerIndex(card.id, markers.markers.length)!]!
+      const at = { x: plate.x + markers.marginMm, y: plate.y + markers.marginMm }
+      return {
+        background,
+        marker:
+          `<g class="marker" aria-label="AR marker ${escapeXml(card.id)}">` +
+          `<rect x="${r(plate.x)}" y="${r(plate.y)}" width="${r(plate.w)}" height="${r(plate.h)}" rx="${PLATE_RADIUS_MM}" fill="#fff"/>` +
+          `<path fill="#000" d="${markerPathData(marker, at.x, at.y)}"/></g>`,
+        number: escapeXml(card.id),
+        ink: '#ffffff',
+        label: escapeXml(`Card ${card.id}, back: its AR marker and number`),
+      }
+    })
     const html = join(work, 'designs-final-back.html')
     writeFileSync(
       html,
-      plainCardHtml(
-        'Merry Christmas AR: card back',
-        W,
-        H,
-        backgrounds.get(bgKey(v, finalDesign.gradient))!,
-        svg,
-      ),
+      backsHtml('Merry X-mas AR: card backs', fonts, { widthMm: W, heightMm: H, marginMm: MARGIN_MM }, pages),
     )
     await page.goto(pathToFileURL(html).href)
-    const outPath = await savePdf('designs-final-back.pdf', W, H, 1)
+    await page.evaluate('layoutBacks()')
+    backFaces = await laidOutFaces(background)
+    const outPath = await savePdf('designs-final-back.pdf', W, H, pages.length)
     console.log(
-      `${rel(outPath)}: 1 card back, ${v.name} ${W} × ${H} mm, ${finalDesign.gradient.name}, ` +
-        `white plate ${BACK_PLATE_MM} × ${BACK_PLATE_MM} mm centred (${r(plate.x)} mm from the sides, ` +
-        `${r(plate.y)} mm from the top and bottom), ${mb(outPath)}`,
+      `${rel(outPath)}: ${pages.length} card backs (${cards[0]!.id}–${cards.at(-1)!.id}), ${v.name} ${W} × ${H} mm, ` +
+        `${finalDesign.gradient.name}, each card's ${markers.sizeMm} mm marker on a ${BACK_PLATE_MM} mm white plate ` +
+        `centred (${r(plate.x)} mm from the sides, ${r(plate.y)} mm from the top), its number ${r(numberGap)} mm ` +
+        `below the plate, ${mb(outPath)}`,
     )
   }
 
-  // The marker stickers, one per card, with the card's number and name.
+  // The A4 sheets: the fronts and, behind them, the backs, to print on both sides and cut out on a
+  // plotter-cutter, with the cut lines to load into its software.
   {
-    const cardNames = markers.markers.map((_, i) => names.get(markerNumber(i)) ?? '')
-    const sheet = markerSheet(markers, cardNames)
-    warnings.push(...sheet.problems.map((p) => `markers-a4.pdf: ${p}`))
-    const unnamed = cardNames.flatMap((n, i) => (n ? [] : [markerNumber(i)]))
-    if (unnamed.length)
-      warnings.push(
-        `markers-a4.pdf: no card in cards.json has the id ${unnamed.join(', ')}; those markers have no name`,
-      )
-    const html = join(work, 'markers-a4.html')
-    writeFileSync(html, sheetHtml('Merry Christmas AR: card markers', fonts.css, sheet.pages))
+    const file = 'designs-final-a4.pdf'
+    const cutFile = 'designs-final-a4-cut.svg'
+    const g = sheetGeometry(A4_MM)
+    warnings.push(...g.problems.map((p) => `${file}: ${p}`))
+    const plan = planSheets(
+      cards.length,
+      g.slots.length,
+      printGroups.map((group) => ({
+        start: cards.findIndex((c) => c.id === group.from),
+        title: group.title,
+      })),
+    )
+    warnings.push(...plan.problems.map((p) => `${file}: ${p}`))
+    const pages = duplexPages(
+      g,
+      plan.sheets,
+      frontFace ?? fail(`${FINAL_FRONT} was not laid out`),
+      backFaces,
+      cards.map((c) => c.id),
+      {
+        front: 'Print at 100% (Actual size) on both sides, flipping on the long edge.',
+        back: `Each black square must measure ${markers.sizeMm} mm. Cut lines: ${cutFile}`,
+      },
+    )
+    const html = join(work, 'designs-final-a4.html')
+    writeFileSync(
+      html,
+      duplexHtml('Merry X-mas AR: cards to print on both sides', fonts.css, OVERLAY_CSS, g, pages),
+    )
     await page.goto(pathToFileURL(html).href)
-    await page.evaluate('document.fonts.ready.then(() => true)')
-    const outPath = await savePdf('markers-a4.pdf', A4_MM.w, A4_MM.h, sheet.pages.length)
-    const perPage = sheet.pages.map((_, p) =>
-      Math.min(sheet.perPage, markers.markers.length - p * sheet.perPage),
+    await page.evaluate(
+      `Promise.all(["400 10px 'Card Headline'", "400 10px 'Card Mono'", "600 10px 'Card Mono'"].map((f) => document.fonts.load(f))).then(() => document.fonts.ready).then(() => true)`,
+    )
+    const outPath = await savePdf(file, A4_MM.w, A4_MM.h, pages.length)
+    const cutPath = join(root, 'print', cutFile)
+    writeFileSync(cutPath, cutSvg(g))
+    const r = (n: number) => +n.toFixed(1)
+    const titled = printGroups.map((group) => `"${group.title}" from ${group.from}`).join(', ')
+    console.log(
+      `${rel(outPath)}: ${plan.sheets.length} sheets (${pages.length} pages, front then back), ` +
+        `${plan.sheets.map((s) => s.end - s.first).join(' + ')} cards${titled ? `, a new sheet for ${titled}` : ''}; ` +
+        `${g.bleedMm} mm bleed, ${r(g.marginMm.x)} mm left and right and ${r(g.marginMm.y)} mm top and bottom to the cut, ${mb(outPath)}`,
     )
     console.log(
-      `${rel(outPath)}: ${markers.markers.length} markers on ${sheet.pages.length} A4 page${sheet.pages.length === 1 ? '' : 's'} (${perPage.join(' + ')}), ` +
-        `${markers.sizeMm} mm black squares with a ${sheet.edgeMm.toFixed(1)} mm white edge inside the cut lines, ${mb(outPath)}`,
+      `${rel(cutPath)}: the cut lines of a sheet's ${g.slots.length} fronts, ${CARD_CORNER_RADIUS_MM} mm corners`,
     )
   }
   console.log(

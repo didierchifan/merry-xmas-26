@@ -190,7 +190,10 @@ button {
   font-family: var(--headline);
   font-weight: 400;
   font-synthesis: none;
-  /* "Christmas!" is 4.9 em wide: fill the column, but leave room for the steps on short screens. */
+  /*
+   * A word up to 5.2 em wide fits on its line ("X-mas!" is 3.3 em; the room is for longer names),
+   * but leave room for the steps on short screens.
+   */
   font-size: min(64px, calc((100vw - 48px) / 5.2), 9svh);
   line-height: 1.08;
   text-wrap: balance;

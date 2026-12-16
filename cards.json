@@ -1,6 +1,7 @@
 {
   "baseUrl": "https://didierchifan.com/merry-x-mas",
   "homePaper": "a4",
+  "printGroups": [{ "from": "33", "title": "VIVA CREDIT" }],
   "cards": [
     {
       "id": "01",
@@ -152,11 +153,127 @@
     },
     {
       "id": "38",
-      "name": "Alex"
+      "name": "Alexandra"
     },
     {
       "id": "39",
+      "name": "Alexandra"
+    },
+    {
+      "id": "40",
+      "name": "Ciocany"
+    },
+    {
+      "id": "41",
+      "name": "Alex"
+    },
+    {
+      "id": "42",
       "name": "Ana"
+    },
+    {
+      "id": "43",
+      "name": "Andres"
+    },
+    {
+      "id": "44",
+      "name": "Bogdan"
+    },
+    {
+      "id": "45",
+      "name": "Bogdana"
+    },
+    {
+      "id": "46",
+      "name": "Catalin"
+    },
+    {
+      "id": "47",
+      "name": "Cristi"
+    },
+    {
+      "id": "48",
+      "name": "David"
+    },
+    {
+      "id": "49",
+      "name": "Didier"
+    },
+    {
+      "id": "50",
+      "name": "Dinu"
+    },
+    {
+      "id": "51",
+      "name": "Efi"
+    },
+    {
+      "id": "52",
+      "name": "Georgiana"
+    },
+    {
+      "id": "53",
+      "name": "Maria"
+    },
+    {
+      "id": "54",
+      "name": "Andrei"
+    },
+    {
+      "id": "55",
+      "name": "Radu"
+    },
+    {
+      "id": "56",
+      "name": "Razvan"
+    },
+    {
+      "id": "57",
+      "name": "Stefania"
+    },
+    {
+      "id": "58",
+      "name": "Denis"
+    },
+    {
+      "id": "59",
+      "name": "Marius"
+    },
+    {
+      "id": "60",
+      "name": "Razvan"
+    },
+    {
+      "id": "61",
+      "name": "Robert"
+    },
+    {
+      "id": "62",
+      "name": "Alexandra"
+    },
+    {
+      "id": "63",
+      "name": "Călin"
+    },
+    {
+      "id": "64",
+      "name": "Andreea"
+    },
+    {
+      "id": "65",
+      "name": "Viorel"
+    },
+    {
+      "id": "66",
+      "name": "Ionuț"
+    },
+    {
+      "id": "67",
+      "name": "George"
+    },
+    {
+      "id": "68",
+      "name": "Moni"
     }
   ]
 }

@@ -44,12 +44,12 @@ describe('hints', () => {
 describe('greeting', () => {
   it('greets a known card by name, with its message', () => {
     const g = greetingFor(parseCardGreeting({ name: ' Alex ', message: 'Cosy days!' }))
-    expect(g).toEqual({ name: 'Alex', title: 'Merry Christmas, Alex', message: 'Cosy days!' })
+    expect(g).toEqual({ name: 'Alex', title: 'Merry X-mas, Alex', message: 'Cosy days!' })
   })
 
   it('falls back to the generic message, and to a generic greeting for unknown cards', () => {
     expect(greetingFor(parseCardGreeting({ name: 'Sam' })).message).toBe(GENERIC_MESSAGE)
-    expect(greetingFor(null)).toEqual({ name: null, title: 'Merry Christmas', message: GENERIC_MESSAGE })
+    expect(greetingFor(null)).toEqual({ name: null, title: 'Merry X-mas!', message: GENERIC_MESSAGE })
   })
 
   it('treats anything malformed as no card', () => {

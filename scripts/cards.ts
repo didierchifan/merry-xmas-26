@@ -151,7 +151,7 @@ const rasterize = (a: Art, w: number, h: number): RasterImage => {
   return img
 }
 
-const shop = new PrintDocument('Merry Christmas AR cards (print shop)', rasterize)
+const shop = new PrintDocument('Merry X-mas AR cards (print shop)', rasterize)
 for (const face of fronts.flatMap((f) => [f.face, f.back]))
   shop.addPage({
     widthMm: face.width,
@@ -162,7 +162,7 @@ for (const face of fronts.flatMap((f) => [f.face, f.back]))
 write('cards-print.pdf', shop.toBuffer())
 
 const home = new PrintDocument(
-  `Merry Christmas AR cards (home print, ${cardsFile.homePaper.toUpperCase()})`,
+  `Merry X-mas AR cards (home print, ${cardsFile.homePaper.toUpperCase()})`,
   rasterize,
 )
 for (const page of homeSheetPages(

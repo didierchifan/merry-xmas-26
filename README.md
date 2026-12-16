@@ -1,8 +1,8 @@
-# Merry Christmas AR
+# Merry X-mas AR
 
 Printed cards with a QR code on the front and an AR marker on the back. Scanning the QR code opens
 the app. Lay the card on a table with its back facing up and a fir tree grows out of it, with
-"Merry Christmas" and the person's name in gold 3D letters at its foot. Every card has its own
+"Merry X-mas!" and the person's name in gold 3D letters at its foot. Every card has its own
 marker, so the app knows whose card it is from the marker alone.
 
 Requires Node ≥ 22.18. Scripts are plain `.ts` files that Node runs with its built-in type stripping.
@@ -16,15 +16,18 @@ Requires Node ≥ 22.18. Scripts are plain `.ts` files that Node runs with its b
 | `npm run check`         | Typecheck, lint, Prettier check, tests                                |
 | `npm run marker:check`  | Validate the card markers and write them to `marker/` as SVG          |
 | `npm run cards`         | Write the print files to `print/` from `cards.json`                   |
-| `npm run designs`       | Write the final fronts, back, marker stickers and designs to `print/` |
+| `npm run designs`       | Write the final card, its A4 print sheets and the designs to `print/` |
 | `npm run greeting-font` | Rebuild the 3D greeting's letters from the font, for new names        |
 
 ## Printing
 
 1. In `cards.json`, set `baseUrl` to where the app is deployed and add one entry per card (`id`,
-   `name` and an optional `message`). A card's `id` is its number, `"01"` to `"39"`: the number
-   printed on its front and the number of its marker. Each QR code opens `<baseUrl>/c/<id>`, which
-   greets the person by name and shows their message once the tree has grown.
+   `name` and an optional `message`). A card's `id` is its number, `"01"` to `"68"`: the number
+   printed on its back and the number of its marker. Each QR code opens `<baseUrl>/c/<id>`, which
+   greets the person by name and shows their message once the tree has grown. Optionally,
+   `printGroups` starts a group of cards on a new A4 print sheet (`npm run designs`), under a title:
+   `[{ "from": "33", "title": "VIVA CREDIT" }]` puts card 33 and the ones after it on their own
+   sheets headed "VIVA CREDIT".
 2. Put the artwork in `art/` (see [art/README.md](art/README.md)). Placeholders are used until then.
 3. Run `npm run cards`. It writes these files to `print/`:
    - `front-<id>.svg` and `back-<id>.svg` (one each per card, the back with the card's own
@@ -41,28 +44,51 @@ exactly 36 mm. Each home sheet has a 100 mm bar you can check with a ruler.
 
 ### Gradient designs
 
-`npm run designs` writes the final card design, one card face per page with no bleed:
+`npm run designs` writes the final card on design 21's gradient (Aura's "Refract"; `FINAL_GRADIENT`
+in `scripts/designs.ts` sets it), one face per page at card size with no bleed:
 
-- `print/designs-final.pdf`, **the fronts**: one per card in `cards.json` (39, numbered 01–39),
-  all in the portrait layout below on design 21's gradient (Aura's "Refract"). `FINAL_GRADIENT` in
-  `scripts/designs.ts` sets the gradient.
-- `print/designs-final-back.pdf`, **the back**, the same for every card: the same gradient with a
-  white plate centred on the card, for a sticker with the card's AR marker. The plate is the
-  markers' footprint from `marker/marker.json` (the 36 mm black square plus its 4.5 mm white margin,
-  so 45 mm square), which gives the tracker its white margin even though the sticker is only the
-  black square and a thin white edge.
-- `print/markers-a4.pdf`, **the marker stickers**: every marker at true size, 30 to an A4 page (so
-  30 on the first page and 9 on the second), each with its card number in a circle (like the number on the front) and the name from `cards.json`
-  above it, and grey lines to cut along. Cut out one at a time and stick it in the middle of the
-  white plate on the back of the card with the same number. Which way round doesn't matter.
+- `print/designs-final.pdf`, **the front**, the same on every card: "Merry / X-mas!" and the QR
+  code, in the portrait layout below without the card number, the QR plate as far from the bottom
+  edge as from the sides.
+- `print/designs-final-back.pdf`, **the backs**, one per card in `cards.json` (68, 01–68): the
+  card's own AR marker on a white plate in the middle, and its number in a circle at the bottom, on
+  the 4 mm margin. The plate is the markers' footprint from `marker/marker.json` (the 36 mm black
+  square plus its 4.5 mm white margin, so 45 mm square), which the tracker needs to find the square
+  against the gradient.
+
+It lays the same cards out to print on both sides of A4 and cut out on a plotter-cutter:
+
+- `print/designs-final-a4.pdf`: for each sheet, a page of fronts, then a page of their backs. A
+  sheet holds 6 cards, 2 across and 3 down. The backs are mirrored left to right, so printing on
+  both sides with **flip on long edge** puts each one behind its own front. Each group in
+  `printGroups` starts a new sheet with its title in the header: now 01–30, 31–32, then "VIVA
+  CREDIT" 33–62 and 63–68, so 12 sheets.
+- `print/designs-final-a4-cut.svg`: the cut lines of a sheet's fronts, the same on every sheet. Each
+  card's outline is 54 × 85.6 mm with 3.18 mm round corners, like a bank card, drawn as a magenta
+  hairline on an A4 page in a group named `CutContour`. Load it into the cutter's software, lined
+  up with the fronts page.
+
+Room for the cutter:
+
+- Every face has 3 mm bleed: its gradient carries on past the cut, mirrored from the card's own
+  edge. A cut a little off the line, or a back printed a little off its front, leaves no white
+  edge.
+- The cards are 6 mm apart (two bleeds), 48 mm from the left and right edges of the paper and
+  14.1 mm from the top and bottom. The page's corners and long sides stay blank for the cutter's
+  registration marks and pinch rollers. The only other print is a two-line header at the top
+  centre, away from the corners.
+- The PDF has no registration or crop marks, because each cutter reads its own. Add them in the
+  cutter's software when you print the fronts, or let the print shop add theirs.
+
+**Print at 100% ("Actual size").** Each black square on the backs must measure 36 mm.
 
 It also writes the 30 designs the final one was chosen from, in two layouts:
 
-- `print/designs-landscape.pdf` (85.6 × 54 mm): "Merry Christmas!" on one line, the four steps
+- `print/designs-landscape.pdf` (85.6 × 54 mm): "Merry X-mas!" on one line, the four steps
   bottom left with the card number (01–30, in a small circle) above them, and the QR code bottom
   right, 4 mm from the edges. The last step's baseline sits on the QR plate's bottom edge.
 - `print/designs-portrait.pdf` (54 × 85.6 mm), without the steps: the card number centred on the
-  bottom margin, the QR code the same 4 mm above it, and "Merry / Christmas!" on two lines, centred
+  bottom margin, the QR code the same 4 mm above it, and "Merry / X-mas!" on two lines, centred
   between the QR code and the top of the card.
 
 Each design has a different [Aura](https://auragradients.vercel.app) gradient. Every QR code opens
@@ -80,14 +106,14 @@ Each design has a different [Aura](https://auragradients.vercel.app) gradient. E
   vector QR code. Set `CHROME_PATH` to use another Chrome or Chromium.
 - Fonts: [Henny Penny](https://fonts.google.com/specimen/Henny+Penny) for the headline and
   [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono) for the steps, the numbers
-  and the sticker sheet, both SIL Open Font License, kept in `scripts/designs/fonts/` with their
+  and the print sheets' headers, both SIL Open Font License, kept in `scripts/designs/fonts/` with their
   licences.
 
 ## The markers
 
 `marker/marker.json` holds one marker per card, in card order: the first is card 01's. Each is a
 6×6 bit grid (`#` black, `.` white) inside a 1-cell black border, 36 mm across, with a 4.5 mm
-white margin (one cell). They share that layout and differ only in their bits. 36 mm (rather than 40) fits 30 stickers on an A4 page.
+white margin (one cell). They share that layout and differ only in their bits. 36 mm (rather than 40) was chosen to fit 30 stickers on an A4 page, before the markers moved onto the printed backs.
 
 `marker:check` refuses markers the tracker could misread, and writes each one at true size to
 `marker/markers/<NN>.svg`, plus card 01's as `marker/marker.svg` for testing on a screen. It
@@ -96,7 +122,8 @@ checks two gaps, counted in bits that differ:
 - **Rotation gap:** between a marker and its own 90°, 180° and 270° rotations, so the tracker
   gets the card's orientation right. At least 14 of 36 for every marker; card 01's is 24.
 - **Gap between cards:** between any two markers, whichever way round either lies, so one card is
-  never read as another. At least 14 for this set.
+  never read as another. At least 14 among 01–67. The set was full by then, so 68 is 13 from its
+  nearest.
 
 The detector accepts a reading with up to 3 misread bits, so neither gap can be closed by a misread.
 The app reads which marker it sees. After 3 readings of the same one, it knows the card and from
@@ -108,16 +135,16 @@ The marker code (`src/marker/design.ts`) is shared by the app, the print scripts
 
 What someone sees after scanning their card:
 
-1. **Greeting.** "Merry Christmas, Alex", three short steps (turn the card over, lay it flat in good
+1. **Greeting.** "Merry X-mas, Alex", three short steps (turn the card over, lay it flat in good
    light, tap Start) and a **Start** button. An id that isn't in `cards.json`, or no id at all,
-   gets a plain "Merry Christmas" and still works, with a tree of its own. The final cards' QR
+   gets a plain "Merry X-mas!" and still works, with a tree of its own. The final cards' QR
    codes all open the app without an id: the marker on the back then says whose card it is, and
    the name arrives once the camera has seen it.
 2. **Camera.** Start opens the camera screen and asks for the camera. Hints at the bottom guide
    the search: "Flip your card and lay it on a table", then "Looking for the marker…", then, after
    8 s without finding it, tips on light, distance, framing and glare. If the card goes out of view
    once the tree is up: "Point your camera back at the card".
-3. **Tree.** It grows out of the card. As the star lands, "Merry Christmas" and the name pop up
+3. **Tree.** It grows out of the card. As the star lands, "Merry X-mas!" and the name pop up
    letter by letter in gold 3D at its foot. Then the card's message fades in; tapping the screen
    grows the tree again. The × button or the phone's back button closes the camera.
 
@@ -201,7 +228,7 @@ for both the card page and the debug page, so the debug page shows exactly what 
 - If the marker is lost, the tree stays for 0.5 s, then fades out. If the marker comes back within
   10 s, the tree comes back fully grown; after that, it grows again from the start.
 - **Grow again** in the debug panel replays the growth (on the card page: tap the grown tree).
-- **The greeting** (`src/ar/greetingText.ts`): "Merry Christmas" and the name in gold 3D letters,
+- **The greeting** (`src/ar/greetingText.ts`): "Merry X-mas!" and the name in gold 3D letters,
   in Henny Penny like the printed headline. They stand at the foot of the tree on the phone's side,
   just clear of the lowest branches, and turn to face the phone. On screen they sit under the tree
   like a caption, so they stay in view even when the tree fills the screen. The letters pop in one
@@ -210,7 +237,8 @@ for both the card page and the debug page, so the debug page shows exactly what 
 - The letters come from `src/ar/greeting-font.json`, built by `npm run greeting-font` from the
   font file: A–Z, a–z, â î ă and every character of the names in `cards.json` (a test fails if a
   name has one that's missing). Henny Penny has no ă, so the script adds a breve over a and A,
-  placed like the font's own circumflex.
+  placed like the font's own circumflex. It has no ț either, so the script puts the font's own
+  comma, a little smaller, under the t. (Names with ș, Ș or Ț still need adding the same way.)
 
 The camera picture and the tree are drawn in the same frame from the same tracker result, so the
 tree doesn't lag behind the card.

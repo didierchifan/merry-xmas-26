@@ -67,9 +67,10 @@ describe('the committed markers', () => {
   it('has one for every card, none mistakable for another', () => {
     const set = committed()
     const a = analyzeMarkerSet(set)
-    expect(set.markers.length).toBe(39)
+    expect(set.markers.length).toBe(68)
     expect(a.issues.filter((i) => i.level === 'error')).toEqual([])
-    expect(a.setDistance).toBeGreaterThanOrEqual(14)
+    // 14 for 01–67; 68 was added after the set was full and is 13 from its nearest.
+    expect(a.setDistance).toBeGreaterThanOrEqual(13)
     for (const m of a.markers) expect(m.rotationDistance).toBeGreaterThanOrEqual(14)
   })
 

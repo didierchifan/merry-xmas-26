@@ -157,7 +157,7 @@ export class ARSession {
     this.scene?.resize(this.viewW, this.viewH, this.dpr)
   }
 
-  /** The name in the 3D greeting above the tree (null: just "Merry Christmas"). */
+  /** The name in the 3D greeting above the tree (null: just "Merry X-mas!"). */
   setGreetingName(name: string | null): void {
     this.greetingName = name
     this.scene?.setGreetingName(name)
