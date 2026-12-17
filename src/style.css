@@ -95,11 +95,6 @@ button {
   margin: 0 auto;
   padding: max(48px, calc(env(safe-area-inset-top) + 24px)) max(24px, env(safe-area-inset-right))
     max(24px, calc(env(safe-area-inset-bottom) + 12px)) max(24px, env(safe-area-inset-left));
-  /*
-   * The slide's glass canvas reaches 40 px past the slide on every side: kept inside the page, or a
-   * phone would let the page pan sideways and scroll. (The fixed background isn't clipped.)
-   */
-  overflow: clip;
 }
 
 /* On the children, not the page: a transform on .landing would pin the fixed background to it. */
@@ -605,7 +600,6 @@ button {
   overflow-wrap: anywhere;
 }
 
-/* As tall as the slide that replaces it once loaded (src/app/slide), so the swap doesn't shift. */
 .button {
   min-height: 56px;
   padding: 0 20px;
@@ -765,7 +759,6 @@ button {
  * Liquid glass in CSS: the camera picture blurred, lifted in colour and a little darkened behind a
  * clear pill, so the white label reads over a bright page too. A rim of light runs round it,
  * brightest at the top left and the bottom right, as light caught in the edge of a glass.
- * (The WebGL glass of src/vendor/liquid-glass would take frames from the tracking.)
  */
 .again {
   position: relative;
